@@ -286,11 +286,15 @@ test("fmc_coord: document errors, dry run, one Revit call, and no live appdata",
   assert.equal(align.dry_run, false);
 
   calls.length = 0;
-  const refused = body(await runFmcCoord(args({ action: "align", document: "HEBERT HOSTELS", project: "Ogala", project_folder: path.join(dir, "proj"), dry_run: false }), {
-    ...base, revit, guard: guard({ sync_exclude: ["HEBERT HOSTELS"] }),
+  const refused = body(await runFmcCoord(args({ action: "align", document: "Tower Annex", project: "Ogala", project_folder: path.join(dir, "proj"), dry_run: false }), {
+    ...base, revit, guard: guard({ sync_exclude: ["Tower Annex"] }),
   }));
   assert.match(String(refused.error), /FMC-COORD-GUARD/);
   assert.match(String(refused.error), /sync_exclude/);
+  assert.equal(calls.length, 0);
+  // The RV-6 floor refuses HEBERT HOSTELS before any exclude list is read.
+  const floor = body(await runFmcCoord(args({ action: "align", document: "HEBERT HOSTELS", project: "Ogala", project_folder: path.join(dir, "proj"), dry_run: false }), { ...base, revit }));
+  assert.match(String(floor.error), /Forbidden project \(HEBERT HOSTELS\)/);
   assert.equal(calls.length, 0);
 
   const placed = body(await runFmcCoord(args({ action: "place", document: "A-0003", project: "Ogala", project_folder: path.join(dir, "proj"), name: "A/1", family: "FMC_Z_Marker", dry_run: true }), { ...base, revit }));

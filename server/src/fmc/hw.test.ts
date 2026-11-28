@@ -37,6 +37,8 @@ function tempIni(text: string): { dir: string; file: string } {
 }
 const baks = (dir: string) => fs.readdirSync(dir).filter((name) => name.endsWith(".bak"));
 const OPEN = { stopAi: () => false };
+// Never the live Revit: an io without revit would fall back to the real connection.
+const NO_REVIT = async (): Promise<unknown> => { throw new Error("Revit is closed (test)."); };
 
 const NOW = Date.parse("2026-11-22T00:00:00Z");
 
@@ -102,7 +104,7 @@ test("gpu_prefer is a dry run until confirm, needs a person's approval, and neve
     readIni: () => "untouched",
     writePreference: (_exe: string, value: string) => { wrote = value; },
     config: { ...DEFAULT_CONFIG } as GuardConfig,
-    env, ...OPEN,
+    env, ...OPEN, revit: NO_REVIT,
   };
   const dry = JSON.parse((await runFmcHw({ action: "gpu_prefer" }, io)).content[0].text);
   assert.equal(dry.applied, false);
@@ -290,7 +292,7 @@ test("HW-T09 / A3 / A4: no approval, a spent id, a changed ini hash, or a non-pe
   const io = {
     collect: async () => fixture(), iniPath: file, gpuRunner: null,
     writePreference: () => { wrote++; },
-    config: { ...DEFAULT_CONFIG } as GuardConfig, env, ...OPEN,
+    config: { ...DEFAULT_CONFIG } as GuardConfig, env, ...OPEN, revit: NO_REVIT,
   };
   const real = { dry_run: false, confirm: true } as const;
   // none
@@ -335,7 +337,7 @@ test("HW-T11 / A6: offload backs up to Revit.ini.<stamp>.bak with the old bytes,
   const { dir, file } = tempIni(old);
   fs.writeFileSync(path.join(dir, "Revit.ini.bak"), "bare backup", "utf8");
   const env = tempEnv();
-  const io = { collect: async () => fixture(), iniPath: file, gpuRunner: null, config: { ...DEFAULT_CONFIG } as GuardConfig, env, ...OPEN };
+  const io = { collect: async () => fixture(), iniPath: file, gpuRunner: null, config: { ...DEFAULT_CONFIG } as GuardConfig, env, ...OPEN, revit: NO_REVIT };
   await runFmcHw({ action: "offload", dry_run: false, confirm: true }, io);
   personApproves(env, "hw_offload");
   const body = JSON.parse((await runFmcHw({ action: "offload", dry_run: false, confirm: true }, io)).content[0].text);
@@ -365,7 +367,7 @@ test("HW-T12 / A6: a failed backup or replace is FMC-HW-BACKUP and leaves the li
   assert.equal(fs.existsSync(file + ".tmp"), false);
   // through the tool: the reply is FMC-HW-BACKUP and the approval is not used
   const env = tempEnv();
-  const io = { collect: async () => fixture(), iniPath: file, iniFs: noCopy, gpuRunner: null, config: { ...DEFAULT_CONFIG } as GuardConfig, env, ...OPEN };
+  const io = { collect: async () => fixture(), iniPath: file, iniFs: noCopy, gpuRunner: null, config: { ...DEFAULT_CONFIG } as GuardConfig, env, ...OPEN, revit: NO_REVIT };
   await runFmcHw({ action: "offload", dry_run: false, confirm: true }, io);
   personApproves(env, "hw_offload");
   const out = await runFmcHw({ action: "offload", dry_run: false, confirm: true }, io);
