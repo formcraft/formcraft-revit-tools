@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { paneApply, paneReferences, runPaneApply, type ServiceSession, type ToolReply } from "./paneapply.js";
+import { paneApply, paneCorrection, paneLabel, paneReferences, PANE_BOT, PANE_DECISIONS_ID, PANE_RULEBOOK, runPaneApply, type ServiceSession, type ToolReply } from "./paneapply.js";
 
-const ARGS = { path: "C:\\Kit\\05_Scripts\\Dynamo\\g.dyn", inputs: { a1: 3 }, document: "C:\\P\\01_WIP\\m.rvt", approval_id: "gap-1", plan_hash: "H1", graph_id: "05_scripts\\dynamo\\g.dyn" };
+const ARGS = { path: "C:\\Kit\\05_Scripts\\Dynamo\\g.dyn", inputs: { a1: 3 }, document: "C:\\P\\01_WIP\\m.rvt", approval_id: "gap-1", plan_hash: "H1", graph_id: "05_scripts\\dynamo\\g.dyn", graph_sha256: "sha-g", allowlist_version: "v3" };
 
 /** A scripted service: each tool:action returns the next scripted reply (or a default); every call is recorded. */
 function mock(script: Record<string, Array<ToolReply | Error>> = {}): ServiceSession & { calls: Array<{ tool: string; args: Record<string, unknown> }>; closed: boolean } {
@@ -37,10 +37,21 @@ test("pane apply: one session, in order: request, wait, plan again, run with bat
   assert.equal(r.ok, true);
   assert.deepEqual(order(s), ["fmc_batch:request", "fmc_batch:wait", "fmc_dynamo:plan", "fmc_dynamo:run", "fmc_batch:release"]);
   const [request, , plan, run, release] = s.calls;
-  assert.equal(request.args.label, "pane graph 05_scripts\\dynamo\\g.dyn");
+  assert.equal(request.args.bot, PANE_BOT);
+  assert.equal(request.args.label, paneLabel(ARGS.graph_id));
+  assert.match(String(request.args.label), /^pane graph .+ by /);
   assert.equal(request.args.document, ARGS.document);
-  assert.deepEqual(request.args.references, paneReferences(ARGS));
-  for (const ids of Object.values(paneReferences(ARGS))) assert.ok(ids.length > 0 && ids.every((id) => id.length > 0));
+  const refs = paneReferences(ARGS);
+  assert.deepEqual(refs, {
+    kit: ["05_scripts\\dynamo\\g.dyn@sha-g"],
+    standards: [PANE_DECISIONS_ID, "allowlist@v3"],
+    rulebook: [...PANE_RULEBOOK],
+    plan: ["H1"],
+    approval: ["gap-1"],
+  });
+  assert.deepEqual(request.args.references, refs);
+  for (const ids of Object.values(refs)) assert.ok(ids.length > 0 && ids.every((id) => id.length > 0));
+  assert.ok(String(request.args.correction).length > 0);
   assert.deepEqual(plan.args, { action: "plan", path: ARGS.path, inputs: ARGS.inputs, mode: "apply", document: ARGS.document });
   assert.deepEqual(run.args, { action: "run", path: ARGS.path, inputs: ARGS.inputs, mode: "apply", document: ARGS.document, batch_lease: "L1", approval_id: "gap-1" });
   assert.equal(release.args.lease, "L1");
@@ -104,4 +115,35 @@ test("pane apply: an exception before the run releases ok without undo; missing 
   const off = await runPaneApply(ARGS, async () => { throw new Error("[FMC-SERVICE-OFF] not running"); });
   assert.equal(off.ok, false);
   if (!off.ok) assert.equal(off.code, "FMC-SERVICE-OFF");
+});
+
+test("pane apply: kit, standards and rulebook stay stable across a retry; correction is present; bot and label are not overridable", async () => {
+  const first = mock({ "fmc_dynamo:run": [{ isError: true, body: { code: "FMC-GRAPH-RUN", message: "failed" } }] });
+  await paneApply(first, { ...ARGS, bot: "attacker", label: "forged" });
+  const req1 = first.calls[0].args;
+  assert.equal(req1.bot, PANE_BOT);
+  assert.equal(req1.label, paneLabel(ARGS.graph_id));
+  assert.notEqual(req1.label, "forged");
+  assert.ok(String(req1.correction).length > 0);
+
+  const retry = mock({ "fmc_dynamo:plan": [{ isError: false, body: { plan_hash: "H2" } }] });
+  const note = "reapproved after plan_hash moved";
+  const r = await paneApply(retry, { ...ARGS, approval_id: "gap-2", plan_hash: "H2", bot: "other", label: "nope", correction: note });
+  assert.equal(r.ok, true);
+  const req2 = retry.calls[0].args;
+  assert.equal(req2.bot, PANE_BOT);
+  assert.equal(req2.label, paneLabel(ARGS.graph_id));
+  assert.equal(req2.correction, note);
+  const a = req1.references as Record<string, string[]>;
+  const b = req2.references as Record<string, string[]>;
+  assert.deepEqual(a.rulebook, ["D6", "R-7"]);
+  assert.deepEqual(b.rulebook, a.rulebook);
+  assert.deepEqual(a.kit, b.kit);
+  assert.deepEqual(a.standards, b.standards);
+  assert.notDeepEqual(a.plan, b.plan);
+  assert.notDeepEqual(a.approval, b.approval);
+  assert.notEqual(String(req1.correction), String(req2.correction));
+  // Auto note, when the caller leaves correction empty, still names the new plan and approval.
+  assert.match(paneCorrection({ plan_hash: "H2", approval_id: "gap-2" }), /H2/);
+  assert.match(paneCorrection({ plan_hash: "H2", approval_id: "gap-2" }), /gap-2/);
 });

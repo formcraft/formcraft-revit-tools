@@ -324,7 +324,9 @@ async function main() {
       case "graph_pane_apply": {
         const a = z.object({
           path: z.string(), inputs: z.record(z.unknown()).optional().default({}), document: z.string().optional().default(""),
-          approval_id: z.string(), plan_hash: z.string(), graph_id: z.string().optional().default(""),
+          approval_id: z.string(), plan_hash: z.string(), graph_id: z.string().optional().default(""), graph_sha256: z.string().optional().default(""),
+          allowlist_version: z.string().optional(), correction: z.string().optional(),
+          // bot and label are set inside runPaneApply; any caller values are ignored.
         }).parse(input);
         const r = await runPaneApply(a);
         return print(r, !r.ok);

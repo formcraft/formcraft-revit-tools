@@ -138,7 +138,7 @@ test("apply needs a person's approval: approval step asks; run refused until a p
     // apply never runs through the CLI (FMC-BATCH-LOCKED): it is graph_pane_apply, which holds the lease over the service.
     if (go.ok) {
       assert.equal("command" in go.request && go.request.command, "graph_pane_apply");
-      assert.deepEqual(go.request.args, { path: apply.graph, inputs: apply.inputs_by_id, approval_id: item.id, plan_hash: apply.plan_hash, graph_id: apply.graph_id });
+      assert.deepEqual(go.request.args, { path: apply.graph, inputs: apply.inputs_by_id, approval_id: item.id, plan_hash: apply.plan_hash, graph_id: apply.graph_id, graph_sha256: apply.graph_sha256 });
     }
     const other = realPlan(box, spec, { [spec.fields[0].id]: "9" }, "apply");
     const mismatch = runCheck(other, readGraphApproval(item.id, box.env));

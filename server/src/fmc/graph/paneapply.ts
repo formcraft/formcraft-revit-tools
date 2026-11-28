@@ -6,7 +6,8 @@
  * service and, in this order:
  *   0. (before this) the pane planned through the CLI, a person asked (graph_request) and approved (graph_approve). The
  *      approval comes BEFORE the lease, so no lease is held while a person decides.
- *   1. fmc_batch request {document, label "pane graph <graph_id>", references} and fmc_batch wait until granted.
+ *   1. fmc_batch request {document, label "pane graph <graph_id> by <OS user>", bot "pane" (both set here, never from the caller),
+ *      references as paneReferences} and fmc_batch wait until granted. A retry after failure always sends a correction note.
  *   2. fmc_dynamo plan again (same path, inputs, mode apply). A changed plan_hash means the model moved while waiting:
  *      release the lease (nothing written) and return FMC-GRAPH-REAPPROVE, so the pane asks a person again.
  *   3. fmc_dynamo run mode apply with batch_lease and approval_id (the run gate claims the single-use approval).
@@ -16,6 +17,8 @@
  * only, never logs, prints or returns it.
  */
 import fs from "node:fs";
+import { paneUser } from "./approvals.js";
+import { readAllowlist } from "./allowlist.js";
 
 export interface ToolReply { isError: boolean; body: Record<string, unknown> }
 export interface ServiceSession {
@@ -31,8 +34,18 @@ export interface PaneApplyArgs {
   /** The plan_hash the person approved. */
   plan_hash: string;
   graph_id: string;
+  /** Graph sha256 from the plan summary (kit reference is graph_id@sha256). */
+  graph_sha256: string;
+  /** Allowlist version for standards (default: readAllowlist). */
+  allowlist_version?: string;
+  /** Optional reason on a retry; when omitted a unique note is made from this plan and approval. */
+  correction?: string;
   /** fmc_batch wait rounds of up to 60 s each before giving up (default 10). */
   wait_rounds?: number;
+  /** Ignored: bot is always "pane". */
+  bot?: string;
+  /** Ignored: the label is "pane graph <graph_id> by <OS user>". */
+  label?: string;
 }
 
 export type PaneApplyResult =
@@ -41,9 +54,30 @@ export type PaneApplyResult =
 
 const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
-/** The ids the lease works from (fmc_batch needs one per category; a retry changes them with the new approval). */
-export function paneReferences(args: Pick<PaneApplyArgs, "graph_id" | "plan_hash" | "approval_id">): Record<string, string[]> {
-  return { kit: [args.graph_id || "graph"], standards: [`plan_hash:${args.plan_hash}`], rulebook: [`approval:${args.approval_id}`, "D6"] };
+/** Required lease categories stay stable for the same graph and decisions; plan and approval change per run (FMC-BATCH-SAMEFIX). */
+export const PANE_BOT = "pane";
+export const PANE_RULEBOOK = ["D6", "R-7"] as const;
+export const PANE_DECISIONS_ID = "decisions:D1-D14@2026-11-28";
+
+export function paneLabel(graphId: string, env: NodeJS.ProcessEnv = process.env): string {
+  return `pane graph ${graphId || "graph"} by ${paneUser(env) || "person"}`;
+}
+
+export function paneCorrection(args: Pick<PaneApplyArgs, "plan_hash" | "approval_id" | "correction">): string {
+  const given = (args.correction ?? "").trim();
+  if (given) return given;
+  return `reapproved after plan_hash moved; plan ${args.plan_hash} approval ${args.approval_id}`;
+}
+
+export function paneReferences(args: Pick<PaneApplyArgs, "graph_id" | "graph_sha256" | "plan_hash" | "approval_id" | "allowlist_version">, env: NodeJS.ProcessEnv = process.env): Record<string, string[]> {
+  const version = (args.allowlist_version ?? "").trim() || readAllowlist(env).version;
+  return {
+    kit: [`${args.graph_id || "graph"}@${args.graph_sha256}`],
+    standards: [PANE_DECISIONS_ID, `allowlist@${version}`],
+    rulebook: [...PANE_RULEBOOK],
+    plan: [args.plan_hash],
+    approval: [args.approval_id],
+  };
 }
 
 function errorOf(reply: ToolReply, fallback: string): { code: string; message: string } {
@@ -62,7 +96,10 @@ export async function paneApply(session: ServiceSession, args: PaneApplyArgs): P
     if (!value.trim()) return { ok: false, code: "FMC-GRAPH-FORM-ARGS", message: `[FMC-GRAPH-FORM-ARGS] graph_pane_apply needs ${key}.`, steps };
   }
   const references = paneReferences(args);
-  const requested = await call("fmc_batch", { action: "request", document: args.document, label: `pane graph ${args.graph_id || "graph"}`, bot: "pane", references });
+  const requested = await call("fmc_batch", {
+    action: "request", document: args.document, label: paneLabel(args.graph_id), bot: PANE_BOT, references,
+    correction: paneCorrection(args),
+  });
   const lease = text(requested.body.lease);
   if (requested.isError || !lease) return { ok: false, ...errorOf(requested, "FMC-BATCH-REFUSED"), steps };
 

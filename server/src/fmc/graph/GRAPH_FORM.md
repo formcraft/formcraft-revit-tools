@@ -50,7 +50,7 @@ same `plan_hash`; it never claims: `graphRunGate` claims at run time). Never run
    never MCP). preview and offline then run with `fmc_dynamo run` + `approval_id`. apply runs through
    `graph_pane_apply` (`paneapply.ts`): one MCP client session to the service holds the batch_lease (request, wait),
    plans again (a changed `plan_hash` releases the lease and asks a person again, FMC-GRAPH-REAPPROVE), runs with
-   `batch_lease` + `approval_id`, and releases in a finally (`ok`, or `failed` after `fmc_batch_undo`). The service
+   `batch_lease` + `approval_id`, and releases in a finally (`ok`, or `failed` after `fmc_batch_undo`). Lease references: kit is `graph_id@sha256`, standards are `decisions:D1-D14@2026-11-28` and `allowlist@<version>`, rulebook is `D6` and `R-7` (stable across retries); plan and approval are extra categories. Bot is always `pane` and the label is `pane graph <id> by <OS user>` (never from the caller). A retry after failure always sends a correction note. The service
    token is read inside that process only and never logged or returned.
 5. Cache by `spec_hash`; re-fetch when `graph.sha256` changes.
 

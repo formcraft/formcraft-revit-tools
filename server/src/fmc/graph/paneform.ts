@@ -167,7 +167,7 @@ export function planRequest(spec: GraphFormSpec, texts: Record<string, string>, 
 }
 
 /** The plan fields the pane passes back. graph is the path; graph_id the kit lock key (fmc_dynamo plan summary, v1.3). */
-export type PlanView = Pick<GraphPlan, "graph" | "graph_id" | "inputs_by_id" | "mode" | "plan_hash" | "needs_approval" | "approval_kind" | "approval_why" | "python" | "lock">;
+export type PlanView = Pick<GraphPlan, "graph" | "graph_id" | "graph_sha256" | "inputs_by_id" | "mode" | "plan_hash" | "needs_approval" | "approval_kind" | "approval_why" | "python" | "lock">;
 
 export interface ApprovalStep {
   needs_approval: boolean;
@@ -198,7 +198,7 @@ export function approvalStep(plan: PlanView, reason: string): ApprovalStep {
 /** preview / offline: fmc_dynamo run through the CLI. */
 export interface CliRunRequest { tool: "fmc_dynamo"; args: { action: "run"; path: string; inputs: Record<string, unknown>; mode: RunMode; approval_id?: string } }
 /** apply: graph_pane_apply (lease, re-plan, run, release in one service session). */
-export interface PaneApplyRequest { command: "graph_pane_apply"; args: { path: string; inputs: Record<string, unknown>; approval_id: string; plan_hash: string; graph_id: string } }
+export interface PaneApplyRequest { command: "graph_pane_apply"; args: { path: string; inputs: Record<string, unknown>; approval_id: string; plan_hash: string; graph_id: string; graph_sha256: string } }
 
 export type RunCheck =
   | { ok: true; request: CliRunRequest | PaneApplyRequest }
@@ -224,7 +224,7 @@ export function runCheck(plan: PlanView, approval: GraphApproval | null, now = n
   if (!by || /^auto/i.test(by)) return { ok: false, code: "FMC-GRAPH-APPROVAL-AUTO", message: "[FMC-GRAPH-APPROVAL-AUTO] Only a person can approve this run." };
   if (approval.status !== "approved") return { ok: false, code: "FMC-GRAPH-APPROVAL-NEEDED", message: `[FMC-GRAPH-APPROVAL-NEEDED] Approval is ${approval.status}.` };
   if (plan.mode === "apply") {
-    return { ok: true, request: { command: "graph_pane_apply", args: { path: plan.graph, inputs: plan.inputs_by_id, approval_id: approval.id, plan_hash: plan.plan_hash, graph_id: plan.graph_id } } };
+    return { ok: true, request: { command: "graph_pane_apply", args: { path: plan.graph, inputs: plan.inputs_by_id, approval_id: approval.id, plan_hash: plan.plan_hash, graph_id: plan.graph_id, graph_sha256: plan.graph_sha256 } } };
   }
   return { ok: true, request: { tool: "fmc_dynamo", args: { ...base, approval_id: approval.id } } };
 }
