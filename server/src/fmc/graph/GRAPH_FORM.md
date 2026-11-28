@@ -27,7 +27,7 @@ where `<project>` is Builder 6 `projectRootOf` of the resolved target document. 
 or junctions leading out. Form keeps no pre-checks of its own; an unclaimed path is still put to `jailCheck` so a bad shape
 says why. Graph path inputs must exist too: for a new output file the pane asks for its existing folder.
 
-Modules used (INTERFACES-builder6.md v1.2): `decisions`, `hash`, `jail`, `lib` (lockCheck), `packages`, `allowlist`,
+Modules used (INTERFACES-builder6.md v1.3): `decisions`, `hash`, `jail`, `lib` (lockCheck), `packages`, `allowlist`,
 `plan` (runNeedsApproval), `scan`. No stub remains.
 
 ## How the pane form (Check > Graphs) uses it
@@ -45,8 +45,13 @@ same `plan_hash`; it never claims: `graphRunGate` claims at run time). Never run
    when `has_python`, a Python banner.
 3. On Preview: `fmc_graph_form spec` with `values` -> `binding.inputs_by_id`; then `fmc_dynamo {action:"plan"}`
    (Builder 6) with those inputs -> `plan_hash` and diff.
-4. Ask approval: `fmc_graph_guard {action:"request_approval"}`; a person approves in the pane through the server CLI
-   (`graph_approve {id}` / `graph_refuse {id}`, never MCP). Run with `approval_id`. Staff runs are person runs.
+4. Ask approval: the pane CLI command `graph_request` (v1.3: records `person:<OS user>`; the pane never sends
+   `requested_by`); a person approves in the pane through the server CLI (`graph_approve {id}` / `graph_refuse {id}`,
+   never MCP). preview and offline then run with `fmc_dynamo run` + `approval_id`. apply runs through
+   `graph_pane_apply` (`paneapply.ts`): one MCP client session to the service holds the batch_lease (request, wait),
+   plans again (a changed `plan_hash` releases the lease and asks a person again, FMC-GRAPH-REAPPROVE), runs with
+   `batch_lease` + `approval_id`, and releases in a finally (`ok`, or `failed` after `fmc_batch_undo`). The service
+   token is read inside that process only and never logged or returned.
 5. Cache by `spec_hash`; re-fetch when `graph.sha256` changes.
 
 Done: `case "fmc_graph_form"` is appended in `fmc/cli.ts` (approved by Builder 6) and in `testrun.ts` CLI_TOOLS.
