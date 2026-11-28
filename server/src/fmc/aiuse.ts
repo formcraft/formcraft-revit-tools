@@ -94,6 +94,7 @@ export const COMMAND_GROUPS: Record<string, string> = {
 
 /** Never AI-run on a project model, whatever the switch or band: admins (people) only. */
 export const NEVER: Record<string, string> = {
+  fmc_recover_revit_apply: "closing or restarting Revit (a person approves recover_apply)",
   create_structural_framing_system: "structure",
   delete_element: "deleting", operate_element: "moving or deleting arbitrary elements", send_code_to_revit: "running arbitrary code",
   fmc_link_add: "links (coordination)", fmc_link_pin: "links (coordination)", fmc_reload_link: "links (coordination)",

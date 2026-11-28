@@ -170,6 +170,7 @@ export const DEFAULT_CONFIG: GuardConfig = {
 
 /** Tools that change the model. They are refused on live project models. */
 export const WRITE_COMMANDS = new Set<string>([
+  "fmc_recover_revit_apply",
   "create_point_based_element", "create_line_based_element", "create_surface_based_element",
   "create_level", "create_grid", "create_room", "create_dimensions", "create_structural_framing_system",
   "operate_element", "delete_element", "color_splash", "tag_walls", "tag_rooms", "send_code_to_revit",

@@ -24,13 +24,32 @@ export function readInstanceSnapshots(dir: string): ObservedInstance[] {
         port: Number(raw.port),
         revit: raw.revit,
         updated: raw.updated,
-        documents: (raw.documents ?? []).map((d: { title?: string; path?: string; workshared?: boolean; family?: boolean }) => ({
+        // RV-1: the add-in's own modified flag (Document.IsModified) is the unsaved fact. Missing stays missing (unknown).
+        documents: (raw.documents ?? []).map((d: { title?: string; path?: string; workshared?: boolean; family?: boolean; modified?: unknown }) => ({
           title: String(d.title ?? ""), path: String(d.path ?? ""), workshared: d.workshared === true, family: d.family === true,
+          ...(typeof d.modified === "boolean" ? { modified: d.modified } : {}),
         })),
       });
     } catch { /* a torn instance file is skipped */ }
   }
   return out.filter((i) => Number.isInteger(i.pid) && i.pid > 0);
+}
+
+/** Where the last good snapshot of each instance is kept, so a crashed instance whose file is gone is still known. */
+export function lastKnownFolder(dir: string): string { return path.win32.join(path.win32.dirname(dir), "recovery", "last-instances"); }
+
+/** Copy the current snapshots (with their modified flags) to the recovery folder. Never touches project files. */
+export function keepSnapshots(dir: string, live: ObservedInstance[]): void {
+  const keep = lastKnownFolder(dir);
+  try {
+    fs.mkdirSync(keep, { recursive: true });
+    for (const inst of live) {
+      const file = path.win32.join(keep, `${inst.pid}.json`);
+      const tmp = `${file}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(inst));
+      fs.renameSync(tmp, file);
+    }
+  } catch { /* a failed copy only loses the fallback */ }
 }
 
 export function listProcesses(): ObservedProcess[] {
@@ -101,10 +120,16 @@ export async function liveInput(dir: string, now = Date.now()): Promise<Recovery
   const cfg = loadConfig().config;
   const recovery = recoverySettings(cfg.recovery);
   const instances = readInstanceSnapshots(dir);
+  const livePids = new Set(instances.map((i) => i.pid));
+  const lastKnown = readInstanceSnapshots(lastKnownFolder(dir)).filter((i) => !livePids.has(i.pid));
+  keepSnapshots(dir, instances);
   const processes = listProcesses();
   const flags = respondingFlags(instances.map((i) => i.pid));
   for (const proc of processes) if (flags.has(proc.pid)) proc.responding = flags.get(proc.pid);
-  const jobs: JobHint[] = collectJobs().filter((j) => j.state === "running" || j.state === "queued").map((j) => ({ port: j.port, state: j.state, command: j.command }));
+  const jobs: JobHint[] = collectJobs().filter((j) => j.state === "running" || j.state === "queued").map((j) => {
+    const started = Date.parse(j.started ?? "");
+    return { port: j.port, state: j.state, command: j.command, ...(Number.isFinite(started) ? { age_s: Math.max(0, Math.round((now - started) / 1000)) } : {}) };
+  });
   const snap = batchBoard().snapshot() as { documents?: Array<{ document?: string; last_sync?: string | null; next_sync?: string | null }> };
   const syncs: SyncHint[] = (snap.documents ?? []).map((d) => ({ title: d.document, last_sync: d.last_sync ?? null, next_sync: d.next_sync ?? null }));
   const open = new Map<number, boolean>();
@@ -122,5 +147,6 @@ export async function liveInput(dir: string, now = Date.now()): Promise<Recovery
     syncs,
     protectedRoots: cfg.protected_roots ?? [],
     documents: recovery.documents,
+    lastKnown,
   };
 }
