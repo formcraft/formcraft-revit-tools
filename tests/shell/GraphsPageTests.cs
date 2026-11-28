@@ -8,13 +8,15 @@ namespace Formcraft.Shell.Tests
     /// <summary>D6 (Builder 7): Check › Graphs, a Dynamo graph as a staff form; dry run, a person's approval, then Run. Mock tools only.</summary>
     public class GraphsPageTests
     {
-        private static ShellViewModel Pane()
+        private static ShellViewModel Pane() => Pane(new MockGraphTools());
+
+        private static ShellViewModel Pane(MockGraphTools tools)
         {
             var s = new InMemoryUserSettings();
             s.SetBool(SettingKeys.SetupDone, true);
             s.Set(SettingKeys.KitFolder, SetupTests.SampleKit);
             var licence = new MockLicenceService();
-            var vm = new ShellViewModel(licence, new MockConnectionService(), new MockDocumentContext(), s, theme: new ThemeService(), graphs: new MockGraphTools());
+            var vm = new ShellViewModel(licence, new MockConnectionService(), new MockDocumentContext(), s, theme: new ThemeService(), graphs: tools);
             licence.SetSignedIn();
             vm.SelectSectionCommand.Execute(vm.Groups.SelectMany(g => g.Sections).Single(x => x.Name == "Graphs"));
             vm.Graphs.RefreshCommand.Execute(null);
@@ -97,6 +99,27 @@ namespace Formcraft.Shell.Tests
 
             await Assert.That(refused).Contains("REFUSED");
             await Assert.That(changed).IsTrue();
+        }
+
+        [Test]
+        public async Task An_apply_whose_plan_changed_while_waiting_runs_nothing_and_needs_a_new_plan_and_approval()
+        {
+            var (first, after) = Sta.Run(() =>
+            {
+                var vm = Pane(new MockGraphTools { ModelChangesWhileWaiting = true });
+                Pick(vm, "form_inputs");
+                vm.Graphs.Groups.Single(g => g.Title == "Plan").Items.OfType<ChoiceSetting>().Single(c => c.Label == "Mode").Selected = "apply";
+                vm.Graphs.PlanCommand.Execute(null);
+                vm.Graphs.AskCommand.Execute(null);
+                vm.Graphs.ApproveCommand.Execute(null);
+                vm.Graphs.RunCommand.Execute(null);
+                var a = Lines(vm);
+                vm.Graphs.RunCommand.Execute(null);
+                return (a, Lines(vm));
+            });
+
+            await Assert.That(first).Contains("plan changed");
+            await Assert.That(after).Contains("Press Plan first");
         }
     }
 }

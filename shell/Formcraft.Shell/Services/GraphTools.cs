@@ -101,6 +101,9 @@ namespace Formcraft.Shell.Services
         private readonly Dictionary<string, string> _approvals = new Dictionary<string, string>();
         private int _next = 1;
 
+        /// <summary>Preview app and tests: the next apply finds the model changed while it waited for the lease (plan_hash moved).</summary>
+        public bool ModelChangesWhileWaiting { get; set; }
+
         public Task<(bool Ok, string Message, List<GraphEntry> Graphs)> ListAsync(string kitFolder) =>
             Task.FromResult((true, "2 graphs.", new List<GraphEntry>
             {
@@ -172,6 +175,12 @@ namespace Formcraft.Shell.Services
         {
             var check = await RunCheckAsync(plan, approvalId, kitFolder);
             if (!check.Ok) return check;
+            if (plan.Mode == "apply" && ModelChangesWhileWaiting)
+            {
+                // As graph_pane_apply: the lease is released, nothing runs, the approval stays unused for a plan that no longer holds.
+                ModelChangesWhileWaiting = false;
+                return (false, "The model changed while waiting, so the plan changed and nothing ran. Press Plan and ask a person again.");
+            }
             if (approvalId.Length > 0) _approvals[approvalId] = "used";
             return (true, "Preview app: nothing runs.");
         }

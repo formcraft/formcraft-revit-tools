@@ -9,8 +9,10 @@ using revit_mcp_plugin.Fmc;
 namespace revit_mcp_plugin.Shell
 {
     /// <summary>
-    /// Check › Graphs in Revit (D6, Builder 7): fmc_graph_lib, fmc_graph_form, fmc_dynamo plan and fmc_graph_guard through
-    /// the installed server's CLI. A person's decision goes through the CLI's graph_approve / graph_refuse only.
+    /// Check › Graphs in Revit (D6, Builder 7): fmc_graph_lib, fmc_graph_form and fmc_dynamo plan through the installed
+    /// server's CLI. A person asks with the pane CLI command graph_request (it records person:&lt;OS user&gt;; the pane never sends
+    /// requested_by) and decides with graph_approve / graph_refuse. Apply goes through graph_pane_apply, which holds a
+    /// batch_lease over the service in one session (a CLI apply is always FMC-BATCH-LOCKED); the token never passes here.
     /// The active model's path is passed as "document" so drafts in its project (00_Formcraft\Graphs) resolve.
     /// </summary>
     public sealed class RevitGraphTools : IGraphTools
@@ -93,10 +95,8 @@ namespace revit_mcp_plugin.Shell
             planArgs["kit_folder"] = kitFolder;
             CliResult plan = await ServerCli.RunAsync("fmc_dynamo", Args(planArgs));
             if (!plan.Ok || string.IsNullOrEmpty(plan.Body.Value<string>("plan_hash"))) { p.Message = "The dry run was refused: " + Why(plan); return p; }
-            // planSummary has no graph path or inputs: carry the request's, which the plan_hash was made from.
-            var body = (JObject)plan.Body.DeepClone();
-            body["graph"] = request.Value<string>("path");
-            body["inputs_by_id"] = request["inputs"]?.DeepClone() ?? new JObject();
+            // v1.3: the plan summary carries graph {id, path, sha256}, inputs_by_id and input_meta itself.
+            var body = plan.Body;
             p.Ok = true;
             p.PlanJson = body.ToString(Newtonsoft.Json.Formatting.None);
             p.PlanHash = body.Value<string>("plan_hash") ?? "";
@@ -116,8 +116,10 @@ namespace revit_mcp_plugin.Shell
             if (!step.Ok) return new GraphApprovalView { Message = "Refused: " + Why(step) };
             if (!(step.Body["request_approval"]?["args"] is JObject ask)) return new GraphApprovalView { Ok = true, Status = "none", Message = "This run needs no approval." };
             var args = (JObject)ask.DeepClone();
+            args.Remove("requested_by");
             args["kit_folder"] = kitFolder;
-            CliResult r = await ServerCli.RunAsync("fmc_graph_guard", Args(args));
+            // The pane CLI command graph_request: the server records person:<OS user> as the requester.
+            CliResult r = await ServerCli.RunAsync("graph_request", Args(args));
             string id = r.Body.Value<string>("approval_id") ?? "";
             if (!r.Ok || id.Length == 0) return new GraphApprovalView { Message = "Can't ask for approval: " + Why(r) };
             if ((r.Body.Value<string>("plan_hash") ?? plan.PlanHash) != plan.PlanHash)
@@ -139,7 +141,7 @@ namespace revit_mcp_plugin.Shell
         private async Task<(bool Ok, string Message, JObject Run)> Check(GraphPlanView plan, string approvalId, string kitFolder)
         {
             CliResult r = await ServerCli.RunAsync("fmc_graph_form", Args(new JObject { ["action"] = "run_check", ["plan"] = JObject.Parse(plan.PlanJson), ["approval_id"] = approvalId ?? "", ["kit_folder"] = kitFolder }));
-            if (!r.Ok || !(r.Body["request"]?["args"] is JObject run)) return (false, "Run refused: " + Why(r), null);
+            if (!r.Ok || !(r.Body["request"] is JObject run) || !(run["args"] is JObject)) return (false, "Run refused: " + Why(r), null);
             return (true, "Run may go.", run);
         }
 
@@ -153,9 +155,18 @@ namespace revit_mcp_plugin.Shell
         {
             var c = await Check(plan, approvalId, kitFolder);
             if (!c.Ok) return (false, c.Message);
-            var args = (JObject)c.Run.DeepClone();
-            if (!string.IsNullOrEmpty(approvalId)) args["approval_id"] = approvalId;
+            var args = (JObject)c.Run["args"].DeepClone();
             args["kit_folder"] = kitFolder;
+            if ((c.Run.Value<string>("command") ?? "") == "graph_pane_apply")
+            {
+                // Apply: lease, plan again, run with batch_lease + approval_id, release in a finally: all in the server.
+                CliResult a = await ServerCli.RunAsync("graph_pane_apply", Args(args));
+                if (a.Ok) return (true, "Applied. The lease was released; save and sync follow the batch line.");
+                if ((a.Body.Value<string>("code") ?? "") == "FMC-GRAPH-REAPPROVE")
+                    return (false, "The model changed while waiting, so the plan changed and nothing ran. Press Plan and ask a person again.");
+                return (false, "The apply was refused: " + Why(a));
+            }
+            if (!string.IsNullOrEmpty(approvalId)) args["approval_id"] = approvalId;
             // The server's run gate claims the single-use approval and checks the plan_hash again.
             CliResult r = await ServerCli.RunAsync("fmc_dynamo", Args(args));
             if (!r.Ok) return (false, "The run was refused: " + Why(r));
