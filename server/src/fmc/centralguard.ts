@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { batchLease, documentTarget } from "./target.js";
 import { documentsMatch, leaseHeldDocuments } from "./batchline.js";
@@ -65,13 +66,59 @@ export function isNetworkLocation(p: string, kind: (root: string) => DriveKind):
   return kind(c) === "network";
 }
 
-export function tempPathProblems(p: string, tempRoot: string, kind: (root: string) => DriveKind): string[] {
+/** FC-8: what lstat says about one path. A junction or symbolic link is "link"; a path that does not exist is "missing". */
+export type LinkProbe = (p: string) => "link" | "none" | "missing";
+
+export const realLinkProbe: LinkProbe = (p) => {
+  try { return fs.lstatSync(p).isSymbolicLink() ? "link" : "none"; }
+  catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? "missing" : "link"; // an unreadable path fails closed
+  }
+};
+
+/** The first existing component from tempRoot itself down to p that is a junction or symbolic link, or "" when there is none. */
+export function firstLinkOnPath(p: string, tempRoot: string, probe: LinkProbe = realLinkProbe): string {
+  const c = canonicalPath(p), r = canonicalPath(tempRoot);
+  if (!c || !r || !isInsideDir(c, r)) return "";
+  let cur = r;
+  if (probe(cur) === "link") return cur;
+  for (const part of c.slice(r.length).split("\\").filter(Boolean)) {
+    cur = win.join(cur, part);
+    const k = probe(cur);
+    if (k === "link") return cur;
+    if (k === "missing") break; // nothing below a missing component exists
+  }
+  return "";
+}
+
+/** Removes every junction or symbolic link below dir (the link only, never what it points at), so a recursive delete cannot leave the tree. */
+export function unlinkLinksInside(
+  dir: string,
+  ports: { list: (d: string) => Array<{ name: string; isDir: boolean }>; probe: LinkProbe; unlink: (p: string) => void } = {
+    list: (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).map((e) => ({ name: e.name, isDir: e.isDirectory() })); } catch { return []; } },
+    probe: realLinkProbe,
+    unlink: (p) => { try { fs.unlinkSync(p); } catch { fs.rmdirSync(p); } },
+  },
+): string[] {
+  const removed: string[] = [];
+  for (const e of ports.list(dir)) {
+    const child = win.join(dir, e.name);
+    if (ports.probe(child) === "link") { ports.unlink(child); removed.push(child); }
+    else if (e.isDir) removed.push(...unlinkLinksInside(child, ports));
+  }
+  return removed;
+}
+
+export function tempPathProblems(p: string, tempRoot: string, kind: (root: string) => DriveKind, probe: LinkProbe = realLinkProbe): string[] {
   const c = canonicalPath(p);
   if (!c) return [`${p || "(empty)"} is not an absolute path`];
   if (isUncPath(c) || isNetworkLocation(c, kind)) return [`${c} is on a network share; the central temp folder must be a local disk`];
   const root = canonicalPath(tempRoot);
   if (c.toLowerCase() === root.toLowerCase()) return [`${c} is the temp root itself; temp_path and throwaway_dir must be a strict subfolder of ${root}`];
   if (!isInsideDir(c, tempRoot)) return [`${c} is not inside the tool-owned temp root ${root}`];
+  const link = firstLinkOnPath(c, tempRoot, probe);
+  if (link) return [`${link} is a junction or symbolic link; ${c} would resolve outside the temp root. Use a plain folder inside ${root}`];
   return [];
 }
 
@@ -85,12 +132,14 @@ export function promoteTargetProblems(target: string, tempRoot: string, kind: (r
 }
 
 /** Recursively delete only a folder that canonicalises to inside tempRoot. Throws otherwise. Never used on a share. */
-export function deleteOwnTemp(p: string, tempRoot: string, rm: (p: string) => void, kind: (root: string) => DriveKind): void {
-  const problems = tempPathProblems(p, tempRoot, kind);
+export function deleteOwnTemp(p: string, tempRoot: string, rm: (p: string) => void, kind: (root: string) => DriveKind, probe: LinkProbe = realLinkProbe): void {
+  const problems = tempPathProblems(p, tempRoot, kind, probe);
   if (problems.length) throw new Error(`Refusing to delete ${p}: ${problems.join("; ")}`);
   const c = canonicalPath(p);
   const r = canonicalPath(tempRoot);
   if (!c || c.toLowerCase() === r.toLowerCase()) throw new Error(`Refusing to delete the temp root itself: ${p}`);
+  // FC-8: a link inside the tree is removed as a link; the recursive delete never reaches what it points at
+  unlinkLinksInside(c, { list: (d) => { try { return fs.readdirSync(d, { withFileTypes: true }).map((e) => ({ name: e.name, isDir: e.isDirectory() })); } catch { return []; } }, probe, unlink: (x) => { try { fs.unlinkSync(x); } catch { fs.rmdirSync(x); } } });
   rm(c);
 }
 

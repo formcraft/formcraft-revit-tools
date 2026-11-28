@@ -55,7 +55,49 @@ namespace RevitMCPCommandSet.Services.Fmc
             string c = Canonical(path), r = Canonical(TempRoot());
             if (c.Length == 0 || r.Length == 0) return false;
             if (c.Equals(r, StringComparison.OrdinalIgnoreCase)) return false;
-            return c.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+            if (!c.StartsWith(r + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
+            // FC-8: a junction or symbolic link on any existing component from the root to the leaf (the root included) is refused
+            return ReparsePointOnPath(c, r).Length == 0;
+        }
+
+        /// <summary>True when the file or folder exists and is a reparse point (junction, symbolic link). An unreadable path counts as a link (fail closed); a missing one does not.</summary>
+        public static bool IsReparsePoint(string path)
+        {
+            try { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
+            catch (FileNotFoundException) { return false; }
+            catch (DirectoryNotFoundException) { return false; }
+            catch (Exception) { return true; }
+        }
+
+        /// <summary>The first existing component, from root itself down to path, that is a reparse point; empty when there is none or path is not under root.</summary>
+        public static string ReparsePointOnPath(string path, string root)
+        {
+            string c = Canonical(path), r = Canonical(root);
+            if (c.Length == 0 || r.Length == 0 || !IsUnder(c, r)) return "";
+            if (IsReparsePoint(r)) return r;
+            string rest = c.Length > r.Length ? c.Substring(r.Length) : "";
+            string cur = r;
+            foreach (string part in rest.Split(new char[] { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                cur = Path.Combine(cur, part);
+                if (IsReparsePoint(cur)) return cur;
+            }
+            return "";
+        }
+
+        /// <summary>Deletes every junction or symbolic link inside dir (the link itself, never what it points at), so a recursive delete cannot reach outside the tree.</summary>
+        public static void RemoveLinksInside(string dir)
+        {
+            if (!Directory.Exists(dir)) return;
+            foreach (string sub in Directory.GetDirectories(dir))
+            {
+                if (IsReparsePoint(sub)) Directory.Delete(sub, false);
+                else RemoveLinksInside(sub);
+            }
+            foreach (string file in Directory.GetFiles(dir))
+            {
+                if (IsReparsePoint(file)) File.Delete(file);
+            }
         }
     }
 }

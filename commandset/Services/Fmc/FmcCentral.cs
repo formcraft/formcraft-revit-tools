@@ -48,7 +48,7 @@ namespace RevitMCPCommandSet.Services.Fmc
         private static void RequireSafeTemp(string path, string name)
         {
             if (!IsSafeTempPath(path))
-                throw Err("FMC-CENTRAL-TEMP", name + " must be a local strict subfolder of " + TempRoot() + " (canonical path; not the temp root itself, not a UNC or a network drive). Got: " + path);
+                throw Err("FMC-CENTRAL-TEMP", name + " must be a local strict subfolder of " + TempRoot() + " (canonical path; not the temp root itself, not a UNC or a network drive, no junction or symbolic link on the way). Got: " + path);
         }
 
         /// <summary>Recursive delete only of a folder inside the tool-owned temp root. Never the root itself, never a share.</summary>
@@ -58,7 +58,11 @@ namespace RevitMCPCommandSet.Services.Fmc
             string c = Canonical(dir);
             if (c.Equals(Canonical(TempRoot()), StringComparison.OrdinalIgnoreCase))
                 throw Err("FMC-CENTRAL-TEMP", "Refusing to delete the temp root itself");
-            if (Directory.Exists(c)) Directory.Delete(c, true);
+            if (Directory.Exists(c))
+            {
+                FmcCentralPaths.RemoveLinksInside(c); // FC-8: unlink junctions inside the tree first; never follow one
+                Directory.Delete(c, true);
+            }
         }
 
         private static void RequireShareTarget(string target)
