@@ -263,6 +263,8 @@ export const WRITE_COMMANDS = new Set<string>([
   "fmc_survey_apply",
   // Autodesk Docs: Document.SaveAsCloudModel after a dry run and a named approver. Never syncs or publishes.
   "fmc_cloud_save_as",
+  // fmc_central Revit writes: save-as-central and the rule-13 self-test sync. Person-only; the AI gate refuses them even with access=full.
+  "fmc_central_build", "fmc_central_promote", "fmc_central_selftest",
 ]);
 
 /**
