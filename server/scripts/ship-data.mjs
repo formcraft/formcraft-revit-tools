@@ -9,6 +9,7 @@ for (const [from, to] of [
   ["data/FMC_KeynoteLegend.json", "build/data/FMC_KeynoteLegend.json"],
   ["data/FMC_PointCloud.json", "build/data/FMC_PointCloud.json"],
   ["data/library/index.json", "build/data/library/index.json"],
+  ["../docs/kit-proposals/FMC_Clash_Matrix.json", "build/data/FMC_Clash_Matrix.json"],
 ]) {
   if (!fs.existsSync(from)) throw new Error(`ship-data: ${from} is missing`);
   fs.mkdirSync(path.dirname(to), { recursive: true });
