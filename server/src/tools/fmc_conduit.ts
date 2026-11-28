@@ -109,7 +109,7 @@ function guard(snapshot: ConduitSnapshot, io: ConduitIo, named = ""): string | n
     if (norm && (pathName === norm || pathName.startsWith(norm + "\\"))) return `The document is under a protected path (${root}).`;
   }
   // B6: the shared write guard too (protected_roots, the forbidden-project floor, save_exclude).
-  const shared = writeGuard({ title, path: file, isFamily: false, isWorkshared: snapshot.is_central === true, isActive: false } as any, "fmc_conduit_apply", { dry_run: false }, config);
+  const shared = writeGuard({ title, path: file, isFamily: false, isWorkshared: false /* a central model was refused above */, isActive: false } as any, "fmc_conduit_apply", { dry_run: false }, config);
   if (!shared.ok) return shared.reasons.join(" ");
   return null;
 }
