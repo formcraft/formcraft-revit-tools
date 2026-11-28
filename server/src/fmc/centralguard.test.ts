@@ -15,6 +15,7 @@ import { realTxFs } from "./centralports.js";
 import { FMC_ISO_FOLDERS_SHAPE, runFmcIsoFolders } from "../tools/fmc_iso_folders.js";
 import { CentralBuilder, DrivePort, SelfTestResult } from "./central.js";
 import { forbiddenProjectIn } from "./iso19650.js";
+import { cliChildEnv } from "./testrun_runner.js";
 import {
   CENTRAL_APPROVAL, CENTRAL_PERSON_ONLY_COMMANDS, canonicalPath, centralLeaseProblem, defaultCentralTempRoot,
   deleteOwnTemp, firstLinkOnPath, isInsideDir, isPerson, isUncPath, promoteTargetProblems, tempPathProblems, unlinkLinksInside,
@@ -450,6 +451,35 @@ test("testrun CLI process: node cli.js fmc_iso_folders and fmc_central, run the 
   } finally { w.done(); }
 });
 
+
+test("a testrun started with FMC_CALLER=pane in the parent still gets awaiting_person from fmc_iso_folders; fmc_central never builds", () => {
+  const w = world();
+  try {
+    const parent: NodeJS.ProcessEnv = { ...w.env, FMC_CALLER: "pane", FMC_STARTED_BY: "pane" };
+    const childEnv = cliChildEnv("20261129-pane-run", parent);
+    assert.equal("FMC_CALLER" in childEnv, false, "the child env has no FMC_CALLER");
+    assert.equal(childEnv.FMC_CALLER, undefined);
+    assert.equal(childEnv.FMC_TESTRUN, "20261129-pane-run");
+    assert.equal(parent.FMC_CALLER, "pane", "the parent env is left alone");
+    const cliEnv: NodeJS.ProcessEnv = { ...childEnv, FMC_LEDGER_DIR: path.join(w.dir, "ledger") };
+    const call = (tool: string, args: unknown) => {
+      const r = spawnSync(process.execPath, [CLI_JS, tool], { input: JSON.stringify(args), env: cliEnv, encoding: "utf8", timeout: 60000 });
+      assert.ok(r.stdout.trim(), `${tool} printed nothing: ${r.stderr}`);
+      return { code: r.status, body: JSON.parse(r.stdout) };
+    };
+    const folder = path.join(w.dir, "PaneStartedProj");
+    const iso = { project_folder: folder, code: "F26018", roles: ["A"], central_creators: ["emlyn"] };
+    const isoPlan = call("fmc_iso_folders", { action: "plan", ...iso, dry_run: true });
+    assert.equal(isoPlan.code, 0, JSON.stringify(isoPlan.body));
+    const isoCreate = call("fmc_iso_folders", { action: "create", ...iso, dry_run: false, plan_token: isoPlan.body.would_create.plan_token });
+    assert.equal(isoCreate.body.awaiting_person, true, JSON.stringify(isoCreate.body));
+    assert.equal(fs.existsSync(folder), false, "no ISO folders written");
+    const central = call("fmc_central", { action: "create", project_folder: w.project, project: "F26009", role: "A", template_path: w.tpl, dry_run: false, batch_lease: "lease-1", confirmed_by: "Emlyn", plan_token: "x" });
+    assert.notEqual(central.body.done, true);
+    assert.notEqual(central.body.status, "ready");
+    assert.equal(fs.readdirSync(path.join(w.project, "01_WIP", "A")).length, 0, "no central written");
+  } finally { w.done(); }
+});
 test("KL-T03 (queue): testing-mode auto_approve never moves a central or iso-folders approval out of pending", async () => {
   const w = world();
   try {

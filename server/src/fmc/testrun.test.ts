@@ -234,5 +234,7 @@ test("F75: fmc_central and fmc_iso_folders are CLI tools a scenario can name, an
   assert.deepEqual(parseScenario(sc("fmc_central"), CLI_TOOLS).problems, []);
   assert.deepEqual(parseScenario(sc("fmc_iso_folders"), CLI_TOOLS).problems, []);
   const runner = fs.readFileSync(path.join(SRC, "fmc", "testrun_runner.ts"), "utf8");
+  assert.match(runner, /cliChildEnv\(/);
+  assert.match(runner, /delete env\.FMC_CALLER/);
   assert.ok(!/FMC_CALLER\s*:\s*["']pane["']/.test(runner), "the runner must not set FMC_CALLER=pane for its CLI calls");
 });
