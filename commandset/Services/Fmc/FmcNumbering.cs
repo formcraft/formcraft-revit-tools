@@ -95,6 +95,8 @@ namespace RevitMCPCommandSet.Services.Fmc
                 var row = LevelOf(doc, element);
                 row["id"] = element.Id.Value.ToString();
                 row["current"] = element.get_Parameter(BuiltInParameter.ALL_MODEL_MARK)?.AsString() ?? "";
+                string room = RoomNumber(element);
+                if (room.Length > 0) row["room"] = room;
                 if (element.Location is LocationPoint point)
                 {
                     row["x"] = Math.Round(point.Point.X * Mm, 1);
@@ -103,6 +105,18 @@ namespace RevitMCPCommandSet.Services.Fmc
                 rows.Add(row);
             }
             return rows;
+        }
+
+        /// <summary>The room a door or window opens into: To room, else From room (last phase). Empty when there is none.</summary>
+        static string RoomNumber(Element element)
+        {
+            try
+            {
+                if (element is FamilyInstance instance)
+                    return (instance.ToRoom ?? instance.FromRoom)?.Number ?? "";
+            }
+            catch (Exception) { }
+            return "";
         }
 
         static JArray Rooms(Document doc)
@@ -207,6 +221,9 @@ namespace RevitMCPCommandSet.Services.Fmc
         public bool WaitForCompletion(int timeoutMilliseconds = 10000) { _done.Reset(); return FmcBusy.Wait(_done, timeoutMilliseconds); }
         public string GetName() => "Formcraft numbering apply";
 
+        /// <summary>GAP-03: at most 50 renames in one transaction. The server splits bigger plans into batches.</summary>
+        private const int MaxOps = 50;
+
         private sealed class Op
         {
             public string Category = "";
@@ -231,6 +248,7 @@ namespace RevitMCPCommandSet.Services.Fmc
                     Refuse(doc);
                     List<Op> ops = Parse(doc, Parameters["ops"] as JArray ?? new JArray());
                     if (ops.Count == 0) throw new InvalidOperationException("[FMC-NUM-NOTHING] No renames were sent.");
+                    if (ops.Count > MaxOps) throw new InvalidOperationException($"[FMC-NUM-CAP] {ops.Count} renames sent; at most {MaxOps} per write. Nothing was written.");
                     CheckDuplicates(ops);
                     using (var transaction = new Transaction(doc, "Formcraft numbering"))
                     {

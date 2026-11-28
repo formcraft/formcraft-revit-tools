@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { z } from "zod";
 import { DEFAULT_CONFIG, READ_VIA_SEND_COMMAND, WRITE_COMMANDS, type GuardConfig } from "./policy.js";
 import {
-  DEFAULT_RULES, alphaLabel, formatNumber, naturalCompare, planNumbering, referenceProblems, resolveRules,
+  DEFAULT_RULES, MAX_OPS_PER_BATCH, alphaLabel, batchSlice, formatNumber, naturalCompare, pathParameter, planNumbering, referenceProblems, resolveRules,
   type NumberingSnapshot,
 } from "./numbering.js";
 import { FMC_NUMBERING_SHAPE, runFmcNumbering, type FmcNumberingArgs } from "../tools/fmc_numbering.js";
@@ -252,7 +252,7 @@ test("a clean write sends only the renames and merges the add-in's results", asy
   ));
   assert.equal(out.isError, false);
   assert.equal(body.ops.length, 3, "the unchanged window is not sent");
-  assert.deepEqual(body.ops[0], { category: "Doors", id: "102", old: "3", new: "D-01" });
+  assert.deepEqual(body.ops.find((op: any) => op.id === "102"), { category: "Doors", id: "102", old: "3", new: "D-01" });
   const written = out.items.filter((i: any) => i.written === true);
   assert.equal(written.length, 3);
   assert.equal(out.saved, false);
@@ -272,4 +272,112 @@ test("a central model and HEBERT HOSTELS are not written", async () => {
 test("a refused read is passed on", async () => {
   const out = textOf(await runFmcNumbering(args({ document: "x" }), { read: async () => ({ refused: true, code: "FMC-DOC-NOT-OPEN", message: "not open" }), guard }));
   assert.equal(out.code, "FMC-DOC-NOT-OPEN");
+});
+// GAP-03: ordering by room, level and path; the 50-op cap; batches.
+const refsOk = { kit: ["k"], standards: ["s"], rulebook: ["r"] };
+
+function doors(n: number, current: (i: number) => string): NumberingSnapshot {
+  return { doors: Array.from({ length: n }, (_, k) => ({ id: String(1000 + k), current: current(k + 1), level: "Level 1", level_elev: 0, x: (k + 1) * 100, y: 0 })) };
+}
+
+test("by_room numbers doors by the room they open into; a door with no room goes last", () => {
+  const snap: NumberingSnapshot = { doors: [
+    { id: "1", current: "", room: "B-2", level: "L1", level_elev: 0, x: 0, y: 0 },
+    { id: "2", current: "", room: "A-10", level: "L1", level_elev: 0, x: 9000, y: 0 },
+    { id: "3", current: "", level: "L1", level_elev: 0, x: -5, y: 0 },
+    { id: "4", current: "", room: "A-9", level: "L1", level_elev: 0, x: 500, y: 0 },
+  ] };
+  const plan = planNumbering(snap, { categories: ["Doors"], rules: { Doors: { order: "by_room" } } });
+  assert.deepEqual(["4", "2", "1", "3"].map((id) => byId(plan, "Doors", id).new), ["D-01", "D-02", "D-03", "D-04"]);
+});
+
+test("by_room on rooms follows the current room number, naturally", () => {
+  const snap: NumberingSnapshot = { rooms: [
+    { id: "1", current: "R10", placed: true, x: 0, y: 0 }, { id: "2", current: "R9", placed: true, x: 5, y: 5 },
+  ] };
+  const plan = planNumbering(snap, { categories: ["Rooms"], rules: { Rooms: { order: "by_room" } } });
+  assert.equal(byId(plan, "Rooms", "2").new, "001");
+  assert.equal(byId(plan, "Rooms", "1").new, "002");
+});
+
+test("by_level restarts every level in blocks of 100", () => {
+  const snap: NumberingSnapshot = { doors: [
+    { id: "1", current: "", level: "L2", level_elev: 3000, x: 0, y: 0 },
+    { id: "2", current: "", level: "L1", level_elev: 0, x: 5, y: 0 },
+    { id: "3", current: "", level: "L1", level_elev: 0, x: 1, y: 0 },
+    { id: "4", current: "", level: "L3", level_elev: 6000, x: 0, y: 0 },
+  ] };
+  const plan = planNumbering(snap, { categories: ["Doors"], rules: { Doors: { order: "by_level", width: 3 } } });
+  assert.deepEqual(["3", "2", "1", "4"].map((id) => byId(plan, "Doors", id).new), ["D-001", "D-002", "D-101", "D-201"]);
+  assert.equal(plan.duplicates.length, 0);
+});
+
+test("by_path follows the nearest point along the path, and needs a path", () => {
+  const snap: NumberingSnapshot = { doors: [
+    { id: "1", current: "", level: "L1", level_elev: 0, x: 8000, y: 500 },
+    { id: "2", current: "", level: "L1", level_elev: 0, x: 2000, y: -500 },
+    { id: "3", current: "", level: "L1", level_elev: 0, x: 12000, y: 4000 },
+  ] };
+  const path: Array<[number, number]> = [[0, 0], [10000, 0], [10000, 5000]];
+  assert.equal(pathParameter(path, 2000, -500), 2000);
+  assert.equal(pathParameter(path, 12000, 4000), 14000);
+  const plan = planNumbering(snap, { categories: ["Doors"], rules: { Doors: { order: "by_path" } }, path });
+  assert.deepEqual(["2", "1", "3"].map((id) => byId(plan, "Doors", id).new), ["D-01", "D-02", "D-03"]);
+  assert.throws(() => planNumbering(snap, { categories: ["Doors"], rules: { Doors: { order: "by_path" } } }), /FMC-NUM-BAD-RULE/);
+  assert.throws(() => planNumbering(snap, { categories: ["Doors"], rules: { Doors: { order: "by_path" } }, path: [[0, 0]] }), /by_path/);
+});
+
+test("the dry run carries a diff and splits renames into batches of at most 50", () => {
+  const plan = planNumbering(doors(120, (i) => `M${i}`), { categories: ["Doors"], rules: { Doors: { width: 3 } } });
+  assert.equal(MAX_OPS_PER_BATCH, 50);
+  assert.equal(plan.batches, 3);
+  const sizes = [1, 2, 3].map((b) => batchSlice(plan, b).ops.length);
+  assert.deepEqual(sizes, [50, 50, 20]);
+  assert.equal(plan.rows.filter((r) => r.status === "rename").every((r) => (r.batch ?? 0) >= 1), true);
+});
+
+test("a write applies at most 50 renames per call; batches 1..3 go through, 4 does not exist", async () => {
+  const sent: number[] = [];
+  const io = {
+    read: async () => doors(120, (i) => `M${i}`),
+    apply: async (b: Record<string, unknown>) => { const ops = b.ops as any[]; sent.push(ops.length); return { ok: true, renamed: ops.length, results: ops.map((o) => ({ category: o.category, id: o.id, written: true, result: "ok" })) }; },
+    guard,
+  };
+  const call = (batch: number, dry = false) => runFmcNumbering(args({ document: "F26901", categories: ["Doors"], rules: { Doors: { width: 3 } }, dry_run: dry, batch, batch_lease: "L1", references: refsOk }), io);
+  const dry = textOf(await call(1, true));
+  assert.equal(dry.batches, 3);
+  assert.equal(dry.max_ops_per_batch, 50);
+  assert.equal(dry.diff.length, 120);
+  assert.equal(dry.items.filter((i: any) => i.status === "rename").length, 120);
+  assert.deepEqual(sent, []);
+  const b1 = textOf(await call(1));
+  assert.equal(b1.isError, false);
+  assert.equal(b1.next_batch, 2);
+  assert.equal(b1.items.filter((i: any) => i.written === true).length, 50);
+  assert.equal(b1.items.filter((i: any) => i.written === false).length, 70);
+  const b3 = textOf(await call(3));
+  assert.equal(b3.next_batch, null);
+  assert.deepEqual(sent, [50, 20]);
+  const b4 = textOf(await call(4));
+  assert.equal(b4.code, "FMC-NUM-BATCH");
+  assert.deepEqual(sent, [50, 20]);
+  assert.ok(Math.max(...sent) <= 50);
+});
+
+test("a batch that alone would leave a duplicate is refused and the add-in is not called", async () => {
+  // 60 doors numbered in reverse: renaming only the first 50 lands on numbers the other 10 still hold.
+  let called = 0;
+  const reverse = doors(60, (i) => `D-${String(61 - i).padStart(2, "0")}`);
+  const out = textOf(await runFmcNumbering(
+    args({ document: "F26901", categories: ["Doors"], dry_run: false, batch: 1, batch_lease: "L1", references: refsOk }),
+    { read: async () => reverse, apply: async () => { called += 1; return {}; }, guard },
+  ));
+  assert.equal(out.code, "FMC-NUM-BATCH-COLLISION");
+  assert.equal(called, 0);
+  assert.ok(out.collisions.length > 0);
+});
+
+test("policy: the numbering writes go through the same gates as the other model writes", () => {
+  // WRITE_COMMANDS drives the live-model lock, the AI gate and the single-retry rule; the tool also needs batch_lease, references and the save guard.
+  assert.ok(WRITE_COMMANDS.has("fmc_numbering_apply"));
 });

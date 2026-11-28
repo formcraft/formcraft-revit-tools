@@ -33,6 +33,26 @@ and a kit change request is due:
 | Views | (none) | | 0 | 1 | 1 | current | 1, 2, 3 on each sheet |
 | Grids | (none) | | 0 | 1 | 1 | position | alpha_skip IO |
 
+## Ordering (GAP-03: room, level or path)
+
+`order` per category: `x_then_y` and `y_then_x` (plan position inside each level), `current`, `by_room`, `by_level`, `by_path`.
+
+- `by_room`: doors and windows follow the number of the room they open into (To room, else From room); a door with no room goes last. Rooms follow their current number.
+- `by_level`: each level starts a block apart (`level_block`, 100 when it is 0): 001, 002, 101, 102, 201.
+- `by_path`: along `path`, a polyline of plan points `[x, y]` in mm; each element takes the nearest point on the path.
+
+## Batches (50 operations)
+
+At most 50 renames are written per call. The dry run lists every rename with its `batch`, and `batches` counts them.
+Write them with `batch` 1, 2, 3 in order. A batch that alone would leave a duplicate (a rename lands on a number another item still holds)
+is refused with `FMC-NUM-BATCH-COLLISION`. The add-in also refuses more than 50 ops (`FMC-NUM-CAP`).
+
+## Gates
+
+The write is `fmc_numbering_apply`, listed in `WRITE_COMMANDS`, so the live-model lock, the AI gate, the batch line and the single-retry rule apply as for every
+model write. The tool adds batch_lease, references, the save guard (`saveBlocked`), the central and HEBERT refusals. The project-folder gate core
+(GAP-01, `feat/project-folder-gate`) is not in base cf71214; when it merges, it takes the write through the same list.
+
 ## Dry run and write
 
 - `dry_run` defaults to true. The reply has one row per element: `category`, `id`, `label`, `old`, `new`, `status`

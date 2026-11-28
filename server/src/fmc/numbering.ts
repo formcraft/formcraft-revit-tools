@@ -23,7 +23,17 @@ export const NUMBERING_TARGETS: Record<NumberingCategory, string> = {
   Grids: "Grid Name (vertical grids numeric, horizontal grids alphabetic)",
 };
 
-export type NumberingOrder = "x_then_y" | "y_then_x" | "current";
+/**
+ * x_then_y, y_then_x: plan position inside each level. current: keep the existing order.
+ * by_room: doors and windows follow the number of the room they open into (rooms follow their current number).
+ * by_level: one run per level, each level starting a block apart (level_block, 100 when it is 0): 101.., 201..
+ * by_path: along the polyline given in `path` (plan points in mm), nearest point on the path.
+ */
+export type NumberingOrder = "x_then_y" | "y_then_x" | "current" | "by_room" | "by_level" | "by_path";
+export const NUMBERING_ORDERS: NumberingOrder[] = ["x_then_y", "y_then_x", "current", "by_room", "by_level", "by_path"];
+
+/** GAP-03: at most this many renames in one write. Larger plans are written in numbered batches. */
+export const MAX_OPS_PER_BATCH = 50;
 
 export interface NumberingRule {
   /** Kit prefix, e.g. "D". Empty means no prefix. */
@@ -74,6 +84,8 @@ export interface NumberingItem {
   x?: number;
   y?: number;
   placed?: boolean;
+  /** Doors and windows: the number of the room they open into (To room, else From room). */
+  room?: string;
   /** Views: the sheet that holds the viewport. */
   sheet_id?: string;
   sheet_number?: string;
@@ -109,6 +121,10 @@ export interface NumberingRow {
   status: RowStatus;
   code?: string;
   reason?: string;
+  /** Views: the sheet whose detail numbers this row belongs to. Uniqueness is per scope. */
+  scope?: string;
+  /** Rename rows: the write batch (1-based, MAX_OPS_PER_BATCH renames each). */
+  batch?: number;
 }
 
 export interface NumberingDuplicate {
@@ -126,6 +142,8 @@ export interface NumberingPlan {
   counts: { total: number; rename: number; unchanged: number; skipped: number; error: number };
   by_category: Record<string, { total: number; rename: number; unchanged: number; skipped: number; error: number }>;
   can_write: boolean;
+  /** Write batches of MAX_OPS_PER_BATCH renames. */
+  batches: number;
 }
 
 export interface NumberingOptions {
@@ -133,6 +151,8 @@ export interface NumberingOptions {
   rules?: Partial<Record<NumberingCategory, Partial<NumberingRule>>>;
   /** Doors, windows and rooms on other levels are left as they are (their numbers still count for duplicates). */
   levels?: string[];
+  /** Plan points in mm for order by_path. */
+  path?: Array<[number, number]>;
 }
 
 const BAD_NAME_CHARS = /[\\:{}\[\]|;<>?`~]/;
@@ -161,7 +181,7 @@ export function ruleProblem(category: string, rule: NumberingRule): string | nul
   if (!Number.isInteger(rule.step) || rule.step < 1) return "step must be a whole number, 1 or more.";
   if (!Number.isInteger(rule.width) || rule.width < 0 || rule.width > 8) return "width must be a whole number from 0 to 8.";
   if (!Number.isInteger(rule.level_block) || rule.level_block < 0) return "level_block must be a whole number, 0 or more.";
-  if (!["x_then_y", "y_then_x", "current"].includes(rule.order)) return "order must be x_then_y, y_then_x or current.";
+  if (!NUMBERING_ORDERS.includes(rule.order)) return `order must be ${NUMBERING_ORDERS.join(", ")}.`;
   if (BAD_NAME_CHARS.test(rule.prefix) || BAD_NAME_CHARS.test(rule.separator)) return "prefix and separator may not contain \\ : { } [ ] | ; < > ? ` ~ .";
   if (category === "Grids" && !/^[A-Z]*$/.test(rule.alpha_skip)) return "alpha_skip is letters only.";
   if (category === "Grids" && rule.alpha_skip.length >= 26) return "alpha_skip leaves no letters.";
@@ -259,6 +279,9 @@ export function normaliseCategories(requested: string[] | undefined): NumberingC
 export function planNumbering(snapshot: NumberingSnapshot, options: NumberingOptions = {}): NumberingPlan {
   const categories = normaliseCategories(options.categories);
   const rules = resolveRules(options.rules, categories);
+  const path = options.path ?? [];
+  if (categories.some((c) => rules[c].order === "by_path") && (path.length < 2 || path.some((p) => !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite))))
+    throw new Error("[FMC-NUM-BAD-RULE] order by_path needs path, at least two [x, y] points in mm.");
   const levels = (options.levels ?? []).map((l) => l.trim().toLowerCase()).filter(Boolean);
   const rows: NumberingRow[] = [];
   const works: Work[] = [];
@@ -276,6 +299,7 @@ export function planNumbering(snapshot: NumberingSnapshot, options: NumberingOpt
       if (category === "Views") {
         const onSheet = (snapshot.views ?? []).includes(item);
         w.scope = onSheet ? `sheet ${item.sheet_id ?? ""}` : "";
+        if (onSheet) w.row.scope = item.sheet_id ?? "";
         if (!onSheet || !(item.sheet_id ?? "")) skip(w, "FMC-NUM-SKIPPED", "The view is not placed on a sheet, so it has no detail number.");
       } else if (category === "Grids") {
         if (item.direction !== "vertical" && item.direction !== "horizontal") skip(w, "FMC-NUM-SKIPPED", "The grid is not parallel to the x or y axis, so it has no row or column letter or number.");
@@ -285,7 +309,7 @@ export function planNumbering(snapshot: NumberingSnapshot, options: NumberingOpt
       if (w.eligible && ["Doors", "Windows", "Rooms"].includes(category) && levels.length && !levels.includes(levelKey(item).trim().toLowerCase()))
         skip(w, "FMC-NUM-SKIPPED", "Outside the levels asked for. The number stays.");
     }
-    assign(cw, category, rule);
+    assign(cw, category, rule, path);
     for (const w of cw) {
       works.push(w);
       rows.push(w.row);
@@ -311,7 +335,9 @@ export function planNumbering(snapshot: NumberingSnapshot, options: NumberingOpt
     by_category[r.category].total += 1;
     by_category[r.category][r.status] += 1;
   }
-  return { categories, rules, rows, duplicates, counts, by_category, can_write: counts.error === 0 && counts.rename > 0 };
+  const plan: NumberingPlan = { categories, rules, rows, duplicates, counts, by_category, can_write: counts.error === 0 && counts.rename > 0, batches: 0 };
+  plan.batches = assignBatches(plan);
+  return plan;
 }
 
 function skip(w: Work, code: string, reason: string) {
@@ -321,7 +347,7 @@ function skip(w: Work, code: string, reason: string) {
   w.row.reason = reason;
 }
 
-function assign(cw: Work[], category: NumberingCategory, rule: NumberingRule) {
+function assign(cw: Work[], category: NumberingCategory, rule: NumberingRule, path: Array<[number, number]> = []) {
   const eligible = cw.filter((w) => w.eligible);
   if (category === "Grids") {
     for (const direction of ["vertical", "horizontal"]) {
@@ -339,7 +365,8 @@ function assign(cw: Work[], category: NumberingCategory, rule: NumberingRule) {
     for (const w of eligible) (groups.get(w.scope) ?? groups.set(w.scope, []).get(w.scope)!).push(w);
     for (const group of groups.values()) {
       // Views keep the order they hold on the sheet when "current": by current detail number, then by position.
-      const sorted = rule.order === "current"
+      const positional = rule.order === "x_then_y" || rule.order === "y_then_x";
+      const sorted = !positional
         ? group.sort((a, b) => naturalCompare(a.row.old, b.row.old) || byPosition("x_then_y")(a.item, b.item))
         : group.sort((a, b) => (rule.order === "y_then_x" ? (a.item.y ?? 0) - (b.item.y ?? 0) || (a.item.x ?? 0) - (b.item.x ?? 0) : (a.item.x ?? 0) - (b.item.x ?? 0) || (a.item.y ?? 0) - (b.item.y ?? 0)) || idCompare(a.item.id, b.item.id));
       sorted.forEach((w, i) => setNew(w, formatNumber(rule, rule.start + i * rule.step)));
@@ -351,7 +378,24 @@ function assign(cw: Work[], category: NumberingCategory, rule: NumberingRule) {
       .forEach((w, i) => setNew(w, formatNumber(rule, rule.start + i * rule.step)));
     return;
   }
-  const sorted = eligible.sort((a, b) => byPosition(rule.order)(a.item, b.item));
+  const positionOrder: NumberingOrder = rule.order === "y_then_x" ? "y_then_x" : "x_then_y";
+  const roomKey = (w: Work) => (category === "Rooms" ? w.row.old : w.item.room ?? "");
+  const along = new Map<Work, number>();
+  if (rule.order === "by_path") for (const w of eligible) along.set(w, pathParameter(path, w.item.x ?? 0, w.item.y ?? 0));
+  const levelFirst = (a: NumberingItem, b: NumberingItem) => {
+    const d = (a.level_elev ?? Number.POSITIVE_INFINITY) - (b.level_elev ?? Number.POSITIVE_INFINITY);
+    return d !== 0 && !Number.isNaN(d) ? d : 0;
+  };
+  const sorted = eligible.sort((a, b) => {
+    if (rule.order === "by_path") return levelFirst(a.item, b.item) || (along.get(a)! - along.get(b)!) || idCompare(a.item.id, b.item.id);
+    if (rule.order === "by_room") {
+      const ka = roomKey(a), kb = roomKey(b);
+      if (!ka !== !kb) return ka ? -1 : 1;
+      return levelFirst(a.item, b.item) || (ka && kb ? naturalCompare(ka, kb) : 0) || byPosition("x_then_y")(a.item, b.item);
+    }
+    return byPosition(positionOrder)(a.item, b.item);
+  });
+  const block = rule.level_block > 0 ? rule.level_block : rule.order === "by_level" ? 100 : 0;
   const levelOrder: string[] = [];
   for (const w of sorted) { const k = levelKey(w.item); if (!levelOrder.includes(k)) levelOrder.push(k); }
   const perLevel = new Map<string, number>();
@@ -360,12 +404,25 @@ function assign(cw: Work[], category: NumberingCategory, rule: NumberingRule) {
     const k = levelKey(w.item);
     const n = perLevel.get(k) ?? 0;
     perLevel.set(k, n + 1);
-    const base = rule.level_block > 0 ? levelOrder.indexOf(k) * rule.level_block + rule.start + n * rule.step : rule.start + run * rule.step;
+    const base = block > 0 ? levelOrder.indexOf(k) * block + rule.start + n * rule.step : rule.start + run * rule.step;
     run += 1;
     setNew(w, formatNumber(rule, base));
   }
 }
 
+/** Distance along the polyline to the point on it nearest (x, y), in mm. */
+export function pathParameter(path: Array<[number, number]>, x: number, y: number): number {
+  let best = Number.POSITIVE_INFINITY, bestAlong = 0, walked = 0;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const [ax, ay] = path[i], [bx, by] = path[i + 1];
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy, len = Math.sqrt(len2);
+    const u = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2));
+    const d = Math.hypot(x - (ax + u * dx), y - (ay + u * dy));
+    if (d < best - 1e-9) { best = d; bestAlong = walked + u * len; }
+    walked += len;
+  }
+  return bestAlong;
+}
 function setNew(w: Work, value: string) {
   w.row.new = value;
   w.row.status = value === w.row.old ? "unchanged" : "rename";
@@ -393,4 +450,41 @@ export function referenceProblems(refs: { kit?: string[]; standards?: string[]; 
     if (!Array.isArray(list) || !list.some((item) => String(item).trim())) return NUMBERING_FIX["FMC-NUM-REFERENCES"];
   }
   return null;
+}
+
+export interface BatchSlice {
+  batch: number;
+  batches: number;
+  ops: NumberingRow[];
+  /** Duplicates the slice alone would leave behind: its renames applied, every other item as it is now. */
+  collisions: NumberingDuplicate[];
+}
+
+/** Marks every rename row with its batch (MAX_OPS_PER_BATCH renames each) and returns the number of batches. */
+export function assignBatches(plan: NumberingPlan): number {
+  let n = 0;
+  for (const row of plan.rows) if (row.status === "rename") row.batch = Math.floor(n++ / MAX_OPS_PER_BATCH) + 1;
+  return Math.ceil(n / MAX_OPS_PER_BATCH);
+}
+
+/** The renames of one batch, and the duplicates that applying only that batch would leave. */
+export function batchSlice(plan: NumberingPlan, batch: number): BatchSlice {
+  const batches = assignBatches(plan);
+  const ops = plan.rows.filter((r) => r.status === "rename" && r.batch === batch);
+  const groups = new Map<string, NumberingDuplicate>();
+  for (const row of plan.rows) {
+    const value = (row.status === "rename" && row.batch === batch ? row.new : row.old).trim();
+    if (!value) continue;
+    const scope = row.category === "Views" ? row.scope ?? "" : "";
+    const key = `${row.category}|${scope}|${value.toLowerCase()}`;
+    const g = groups.get(key) ?? { category: row.category, number: value, scope: scope ? `sheet ${scope}` : "project", ids: [] };
+    g.ids.push(row.id);
+    groups.set(key, g);
+  }
+  return { batch, batches, ops, collisions: [...groups.values()].filter((g) => g.ids.length > 1) };
+}
+
+/** Plain old -> new lines for the dry-run diff. */
+export function diffLines(plan: NumberingPlan): string[] {
+  return plan.rows.filter((r) => r.status === "rename").map((r) => `${r.category} ${r.id} (${r.label}): ${r.old || "(blank)"} -> ${r.new}${r.batch ? `  [batch ${r.batch}]` : ""}`);
 }
