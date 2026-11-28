@@ -3,18 +3,21 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { DEFAULT_CONFIG, GuardConfig, WRITE_COMMANDS } from "./policy.js";
 import { NEVER } from "./aiuse.js";
 import { aiGate } from "./aigate.js";
 import { readQueue, setStatus } from "./aiuse_io.js";
-import { FMC_CENTRAL_SHAPE, runCentralFromPane, runFmcCentral, type FmcCentralArgs } from "../tools/fmc_central.js";
+import { FMC_CENTRAL_SHAPE, guardedBuilder, runCentralFromPane, runFmcCentral, type FmcCentralArgs } from "../tools/fmc_central.js";
+import { realTxFs } from "./centralports.js";
 import { FMC_ISO_FOLDERS_SHAPE, runFmcIsoFolders } from "../tools/fmc_iso_folders.js";
 import { CentralBuilder, DrivePort, SelfTestResult } from "./central.js";
 import { forbiddenProjectIn } from "./iso19650.js";
 import {
   CENTRAL_APPROVAL, CENTRAL_PERSON_ONLY_COMMANDS, canonicalPath, centralLeaseProblem, defaultCentralTempRoot,
-  deleteOwnTemp, isInsideDir, isPerson, isUncPath, promoteTargetProblems, tempPathProblems,
+  deleteOwnTemp, firstLinkOnPath, isInsideDir, isPerson, isUncPath, promoteTargetProblems, tempPathProblems, unlinkLinksInside,
 } from "./centralguard.js";
 
 const NOW = new Date("2026-11-28T09:00:00Z");
@@ -380,5 +383,179 @@ test("KL-T08: a named originals folder in protected_roots is fail-closed for cre
     const isoReasons = (iso.would_create?.reasons ?? iso.reasons ?? []).join(" | ");
     assert.match(isoReasons, /protected root/, JSON.stringify(iso));
     assert.equal(fs.existsSync(folder), false);
+  } finally { w.done(); }
+});
+
+// ---------- F75 testrun CLI: the unattended runner calls cli.js with viaMcp:false, FMC_TESTRUN set and no FMC_CALLER
+
+const CLI_JS = path.join(path.dirname(fileURLToPath(import.meta.url)), "cli.js");
+const testrunEnv = (w: ReturnType<typeof world>): NodeJS.ProcessEnv => ({ ...w.env, FMC_TESTRUN: "20261128-test", FMC_STARTED_BY: "" });
+
+test("testrun CLI context: fmc_central create returns awaiting_person, builds nothing and writes no central (mocks, temp folders only)", async () => {
+  const w = world();
+  try {
+    const builder = fakeBuilder();
+    const ctx = { viaMcp: false as const, env: testrunEnv(w), tempRoot: w.tempRoot, drive: testDrive(w) };
+    assert.equal(isPerson(ctx), false, "FMC_TESTRUN is not a person");
+    const token = text(await runFmcCentral(argsOf(w, { action: "plan" }), builder, ctx)).would_do.plan_token;
+    const r = await runFmcCentral(argsOf(w, { plan_token: token }), builder, ctx);
+    const body = text(r);
+    assert.equal(r.isError, true);
+    assert.equal(body.refused, true, JSON.stringify(body));
+    assert.equal(body.awaiting_person, true, JSON.stringify(body));
+    assert.ok(body.approval_id, "an approval request is queued for the pane");
+    assert.equal(builder.calls.length, 0);
+    assert.equal(fs.readdirSync(path.join(w.project, "01_WIP", "A")).length, 0, "no central written");
+    assert.equal(readQueue(w.env).filter((q) => q.status === "pending").length, 1);
+  } finally { w.done(); }
+});
+
+test("testrun CLI context: fmc_iso_folders create returns awaiting_person and creates no folder (mocks, temp folders only)", async () => {
+  const w = world();
+  try {
+    const folder = path.join(w.dir, "TestrunProj");
+    const shape = { action: "create" as const, project_folder: folder, code: "F26015", roles: ["A"], central_creators: ["emlyn"], dry_run: false };
+    const ctx = { viaMcp: false as const, env: testrunEnv(w) };
+    const plan = text(await runFmcIsoFolders(z.object(FMC_ISO_FOLDERS_SHAPE).parse({ ...shape, action: "plan", dry_run: true }), ctx));
+    const r = await runFmcIsoFolders(z.object(FMC_ISO_FOLDERS_SHAPE).parse({ ...shape, plan_token: plan.would_create.plan_token }), ctx);
+    const body = text(r);
+    assert.equal(r.isError, true);
+    assert.equal(body.awaiting_person, true, JSON.stringify(body));
+    assert.equal(fs.existsSync(folder), false);
+  } finally { w.done(); }
+});
+
+test("testrun CLI process: node cli.js fmc_iso_folders and fmc_central, run the way the runner runs them, answer awaiting_person", () => {
+  const w = world();
+  try {
+    const cliEnv: NodeJS.ProcessEnv = { ...testrunEnv(w), FMC_LEDGER_DIR: path.join(w.dir, "ledger") };
+    delete cliEnv.FMC_CALLER;
+    const call = (tool: string, args: unknown) => {
+      const r = spawnSync(process.execPath, [CLI_JS, tool], { input: JSON.stringify(args), env: cliEnv, encoding: "utf8", timeout: 60000 });
+      assert.ok(r.stdout.trim(), `${tool} printed nothing: ${r.stderr}`);
+      return { code: r.status, body: JSON.parse(r.stdout) };
+    };
+    const folder = path.join(w.dir, "CliProj");
+    const iso = { project_folder: folder, code: "F26016", roles: ["A"], central_creators: ["emlyn"] };
+    const isoPlan = call("fmc_iso_folders", { action: "plan", ...iso, dry_run: true });
+    assert.equal(isoPlan.code, 0, JSON.stringify(isoPlan.body));
+    const isoCreate = call("fmc_iso_folders", { action: "create", ...iso, dry_run: false, plan_token: isoPlan.body.would_create.plan_token });
+    assert.equal(isoCreate.body.awaiting_person, true, JSON.stringify(isoCreate.body));
+    assert.equal(fs.existsSync(folder), false);
+    // fmc_central create in the same process shape: the plan may be refused here (this temp share is a local disk), but a create is never run
+    const central = call("fmc_central", { action: "create", project_folder: w.project, project: "F26009", role: "A", template_path: w.tpl, dry_run: false, batch_lease: "lease-1", confirmed_by: "Emlyn", plan_token: "x" });
+    assert.notEqual(central.body.done, true);
+    assert.notEqual(central.body.status, "ready");
+    assert.equal(fs.readdirSync(path.join(w.project, "01_WIP", "A")).length, 0, "no central written");
+  } finally { w.done(); }
+});
+
+test("KL-T03 (queue): testing-mode auto_approve never moves a central or iso-folders approval out of pending", async () => {
+  const w = world();
+  try {
+    const guard = JSON.parse(fs.readFileSync(w.guard, "utf8"));
+    guard.ai_modeller = { on: true, mode: "testing", auto_approve: true, general: true, access: "full" };
+    fs.writeFileSync(w.guard, JSON.stringify(guard));
+    const builder = fakeBuilder();
+    const token = text(await runFmcCentral(argsOf(w, { action: "plan" }), builder, mcpCtx(w))).would_do.plan_token;
+    assert.equal(text(await runFmcCentral(argsOf(w, { plan_token: token }), builder, mcpCtx(w))).awaiting_person, true);
+    const again = text(await runFmcCentral(argsOf(w, { plan_token: token }), builder, mcpCtx(w)));
+    assert.equal(again.awaiting_person, true, "a second AI call is still waiting for a person");
+    const folder = path.join(w.dir, "AutoQueueProj");
+    const shape = { action: "create" as const, project_folder: folder, code: "F26017", roles: ["A"], central_creators: ["emlyn"], dry_run: false };
+    const isoToken = text(await runFmcIsoFolders(z.object(FMC_ISO_FOLDERS_SHAPE).parse({ ...shape, action: "plan", dry_run: true }), mcpCtx(w))).would_create.plan_token;
+    assert.equal(text(await runFmcIsoFolders(z.object(FMC_ISO_FOLDERS_SHAPE).parse({ ...shape, plan_token: isoToken }), mcpCtx(w))).awaiting_person, true);
+    const q = readQueue(w.env);
+    assert.ok(q.length >= 2, "both requests are queued for a person");
+    for (const item of q) assert.equal(item.status, "pending", `${item.command}: ${item.status}`);
+    assert.equal(builder.calls.length, 0);
+    assert.equal(fs.existsSync(folder), false);
+  } finally { w.done(); }
+});
+
+// ---------- FC-8: reparse points (junctions need no admin; real folders under the OS temp, never a real path)
+
+function linkWorld() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fmc_central_links_"));
+  const root = path.join(dir, "Formcraft", "central-temp");
+  const sentinel = path.join(dir, "sentinel");
+  fs.mkdirSync(path.join(root, "job"), { recursive: true });
+  fs.mkdirSync(sentinel, { recursive: true });
+  fs.writeFileSync(path.join(sentinel, "keep.txt"), "sentinel");
+  fs.writeFileSync(path.join(sentinel, "also.rvt"), "sentinel");
+  const survives = () => fs.existsSync(path.join(sentinel, "keep.txt")) && fs.existsSync(path.join(sentinel, "also.rvt"));
+  return { dir, root, sentinel, survives, done: () => { try { unlinkLinksInside(dir); } catch { /* best effort */ } fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+const localKind = () => "local" as const;
+
+test("KL-T16: a junction as a parent component of the temp path or throwaway_dir is refused; the sentinel survives", () => {
+  const w = linkWorld();
+  try {
+    const link = path.join(w.root, "linkparent");
+    fs.symlinkSync(w.sentinel, link, "junction");
+    const throughLink = path.join(link, "job");
+    assert.equal(firstLinkOnPath(throughLink, w.root), link);
+    const problems = tempPathProblems(throughLink, w.root, localKind);
+    assert.equal(problems.length, 1);
+    assert.match(problems[0], /junction or symbolic link/);
+    assert.throws(() => deleteOwnTemp(throughLink, w.root, (x) => fs.rmSync(x, { recursive: true, force: true }), localKind), /junction or symbolic link/);
+    assert.ok(w.survives(), "the sentinel's files survive");
+    // a plain strict subfolder is still fine
+    assert.deepEqual(tempPathProblems(path.join(w.root, "job", "a.rvt"), w.root, localKind), []);
+  } finally { w.done(); }
+});
+
+test("KL-T17: a junction inside the throwaway tree is removed as a link; the files it points at survive; the rest of the tree goes", () => {
+  const w = linkWorld();
+  try {
+    const job = path.join(w.root, "job");
+    fs.mkdirSync(path.join(job, "deep"), { recursive: true });
+    fs.writeFileSync(path.join(job, "deep", "local.rvt"), "temp");
+    fs.symlinkSync(w.sentinel, path.join(job, "deep", "inner"), "junction");
+    realTxFs(w.root, localKind).removeOwnTemp(job);
+    assert.equal(fs.existsSync(job), false, "the throwaway tree is deleted");
+    assert.ok(w.survives(), "the sentinel's files survive");
+    assert.ok(fs.existsSync(w.sentinel));
+    // the helper reports what it unlinked and works with fake ports (no disk)
+    const removed: string[] = [];
+    const fake = unlinkLinksInside("C:\\t\\job", {
+      list: (d) => d === "C:\\t\\job" ? [{ name: "a", isDir: true }, { name: "x.rvt", isDir: false }] : d === "C:\\t\\job\\a" ? [{ name: "L", isDir: true }] : [],
+      probe: (p) => p.endsWith("\\L") ? "link" : "none", unlink: (p) => { removed.push(p); },
+    });
+    assert.deepEqual(fake, ["C:\\t\\job\\a\\L"]);
+    assert.deepEqual(removed, ["C:\\t\\job\\a\\L"]);
+  } finally { w.done(); }
+});
+
+test("KL-T18: the temp root itself being a link is refused", () => {
+  const w = linkWorld();
+  try {
+    const linkRoot = path.join(w.dir, "linked-root");
+    fs.symlinkSync(w.root, linkRoot, "junction");
+    assert.equal(firstLinkOnPath(path.join(linkRoot, "job"), linkRoot), linkRoot);
+    assert.match(tempPathProblems(path.join(linkRoot, "job"), linkRoot, localKind).join(), /junction or symbolic link/);
+    assert.throws(() => deleteOwnTemp(path.join(linkRoot, "job"), linkRoot, () => assert.fail("rm must not run"), localKind), /Refusing to delete/);
+    assert.ok(fs.existsSync(path.join(w.root, "job")));
+  } finally { w.done(); }
+});
+
+test("KL-T19: temp_path and Promote's source through a link are refused by the guarded builder before the Revit call", async () => {
+  const w = linkWorld();
+  try {
+    const link = path.join(w.root, "linkparent");
+    fs.symlinkSync(w.sentinel, link, "junction");
+    const calls: string[] = [];
+    const inner: CentralBuilder = {
+      build: async () => { calls.push("build"); },
+      selfTest: async () => { calls.push("test"); return {} as SelfTestResult; },
+      promote: async () => { calls.push("promote"); },
+    };
+    const kind = (r: string) => (r.startsWith("\\\\") ? "network" : "local") as "network" | "local";
+    const b = guardedBuilder(inner, w.root, kind);
+    await assert.rejects(b.build({ temp_path: path.join(link, "x.rvt"), worksets: ["A"], source: { kind: "template", path: "t.rte" } } as never), /junction or symbolic link/);
+    await assert.rejects(b.selfTest(path.join(w.root, "x.rvt"), ["A"], path.join(link, "job")), /junction or symbolic link/);
+    await assert.rejects(b.promote(path.join(link, "x.rvt"), "\\\\srv\\bim\\P\\01_WIP\\A\\x.rvt"), /junction or symbolic link/);
+    assert.deepEqual(calls, []);
+    assert.ok(w.survives());
   } finally { w.done(); }
 });
