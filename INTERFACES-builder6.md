@@ -1,6 +1,6 @@
 # INTERFACES-builder6.md: Dynamo graph tools contract (Builder 6)
 
-Contract version: **1.2** (28 Nov 2026, EAT). 1.1 only added fields. 1.2 hardens `jailCheck` (new optional third argument, stricter refusals), adds the BUILD.queue and load rules and a Known issues section. Branch `builder6/dynamo-graph-tools` from `cf71214`.
+Contract version: **1.3** (28 Nov 2026, EAT). 1.3 only adds (section 12; GraphPlan.graph_id and input_meta, binding metadata, safe requested_by, CLI graph_request). 1.1 only added fields. 1.2 hardens `jailCheck` (new optional third argument, stricter refusals), adds the BUILD.queue and load rules and a Known issues section. Branch `builder6/dynamo-graph-tools` from `cf71214`.
 Builder 7 (form, study, schedule, graph packs, pane) codes against this. If anything here changes, the version
 number goes up and the change is listed in "Change log" at the end. Server modules are TypeScript ESM under
 `server/src/fmc/graph/`; tools are under `server/src/tools/`.
@@ -168,6 +168,9 @@ Config: `fmc_guard.json` -> `graph_tools.decisions.<key>` overrides; `graphDecis
 - Load rule (Plugin Bot, 19:50 EAT): before any npm install, test or build on crafty27, CPU must be under 85% and free RAM
   at least 1.5 GB; wait (poll ~30 s) if not, and log each reading. Skip `npm ci` unless `server/package-lock.json` changed.
   Run targeted tests only, not the full server suite. tsc and `dotnet build -c "Release R25"` run under the same check.
+- Skip rule (Plugin Bot, 20:05 EAT): if BUILD.lock has been free for 10+ min and the first line has not taken it, the next (second)
+  line may build. b6-qbuild.ps1 counts the 10 min from its own observation and restarts the count whenever the lock is
+  seen held or the first line changes.
 - Every step that holds the lock releases it (and deletes the queue line) in a `finally`.
 - Builder 6 script: `C:\Users\USER\agent-tools\builder-6-dynamo-graph-tools\b6-qbuild.ps1` (queue-aware). The old lock-only
   `b6-build.ps1` was retired (renamed `b6-build.OLD-lockonly-DO-NOT-USE.txt`).
@@ -210,7 +213,56 @@ Config: `fmc_guard.json` -> `graph_tools.decisions.<key>` overrides; `graphDecis
 - `bindInputsByName(inspect, inputs)` in `plan.ts` is the single name/id binder for graph inputs (names or node ids to node
   GUIDs; unknown or ambiguous names give `FMC-DYNAMO-INPUT`). Builder 7's `bindFormValues` layers form validation on top
   and calls `bindInputsByName`; it does not bind names itself.
+## 12. v1.3 additions (Builder 7 asks, 28 Nov 2026 20:15 EAT)
+
+1. **CLI_TOOLS** (`fmc/testrun.ts`) lists `fmc_graph`, `fmc_graph_lib`, `fmc_graph_guard`, so the testrun CLI-list test matches cli.ts.
+2. **Plan summary** (`planSummary` in `fmc/scriptexec.ts`, returned by `fmc_dynamo action:"plan"` and on run refusals) adds
+   `graph: { id, path, sha256 }` and `inputs_by_id`, plus `input_meta`. `id` = `GraphPlan.graph_id`: the kit lock key
+   (path under the kit, lower case, `\` separators, e.g. `05_scripts\dynamo\g.dyn`) or the file name without `.dyn` outside the kit.
+3. **requested_by is safe.** `requestGraphApproval` ignores any caller `requested_by`. It records `"ai"` for every MCP/AI
+   caller (`surface` absent or `"mcp"`: the MCP tool `fmc_graph_guard` and the CLI case `fmc_graph_guard`). Only the pane CLI
+   command **`graph_request`** (same trusted surface as `graph_approve`; JSON args as `fmc_graph_guard request_approval`)
+   passes `surface:"pane"`, which records `person:<OS user>` from `os.userInfo().username` (fallback USERNAME), never a caller
+   string. An odd or `auto*` OS user falls back to `"ai"`. Re-asking for an identical pending plan returns that record unchanged.
+   New exports: `type RequestSurface`, `paneUser(env)`, `requesterFor(surface, env)`; `runFmcGraphGuard(args, surface = "mcp")`.
+   The schema keeps an optional `requested_by` that is documented as ignored.
+   Ledger: `%LOCALAPPDATA%\Formcraft\graph_runs.jsonl` gets `approval_requested` (id, plan_hash, requested_by), `approval_approved`
+   / `approval_refused` (requested_by, decided_by) and `run` (approval, requested_by, approver).
+4. **Shared input metadata** from `bindInputsByName`: each binding is `{given, id, name, is_path, needs_revit, value_kind}`;
+   `BindResult.meta` and `GraphPlan.input_meta` give `InputMeta {id, name, type, is_path, needs_revit, value_kind}` for every
+   marked input (set or not). `value_kind` is `integer | decimal | string | bool`, from the saved Type plus the node's own type
+   (`DynPort.node_type`, new optional field: Dynamo saves Type "number" for an integer slider and "string" for a file picker),
+   then the default, then the value. `is_path`: file/folder/path node types, or an absolute-path default or value.
+   `needs_revit`: selection, element, category, family, level, view, parameter and similar Revit node types. The run gate uses
+   `is_path`: in a project, an is_path input with a relative value is refused (FMC-GRAPH-JAIL). Widget kind, min/max/step and
+   dropdown options stay in Builder 7's form layer (`bindFormValues`, which calls `bindInputsByName`).
+5. **How a pane apply run gets a batch_lease** (findings; nothing changed):
+   - Where it lives: leases are the in-memory `BatchBoard` (`fmc/batchline.ts`, `batchBoard()`), owned by the one shared MCP
+     service process (`fmc/httpservice.ts`). `fmc_batch request` grants a lease; `register.ts` puts a call's `batch_lease` into
+     `batchLease` (AsyncLocalStorage); `SocketClient.sendCommand` checks it with `admitBatchWrite` -> `BatchBoard.admit`, which
+     requires the lease id AND the same client (`holder.client === client`). `executeDynamo` adds `leaseProblem(mode, doc)`
+     before the graph gate for `mode:"apply"`.
+   - The pane today: `cli.ts` is a separate process. It never sets `batchLease`, and its own board is empty. So a pane
+     `fmc_dynamo` apply through the CLI is always refused with FMC-BATCH-LOCKED ("mode apply needs batch_lease"), and a CLI
+     write cannot hold or honour a lease that the service granted.
+   - Not changed, because the trivial change is unsafe: adding `batchLease.enterWith(input.batch_lease)` to cli.ts would make
+     any non-empty string pass (the CLI board does not know the lease and admit passes when there's no holder), which would
+     bypass the shared lease line.
+   - Correct pane flow, in this order:
+     1. `fmc_dynamo action:"plan"` (CLI, read-only) gives `plan_hash`.
+     2. `graph_request` (CLI, records `person:<user>`), then the person runs `graph_approve {id}`. Approving never runs anything.
+        Get the approval BEFORE the lease, so the lease is not held while a person decides (idle sweep).
+     3. Over the service's MCP endpoint, in ONE client session: `fmc_batch request` {document, label "pane graph <graph_id>",
+        references kit/standards/rulebook} and `fmc_batch wait` until it is granted.
+     4. In the same session: `fmc_dynamo action:"plan"` again with the same path, inputs and mode. If `plan_hash` changed (the
+        document size:mtime moved while waiting), release the lease and go back to step 2.
+     5. In the same session: `fmc_dynamo` run `mode:"apply"` with `batch_lease` and `approval_id`. Inside: `leaseProblem`, then
+        `graphRunGate` claims the approval (single use), then the write is admitted by `admitBatchWrite`.
+     6. Release in a `finally`: `fmc_batch release {lease, outcome:"ok"}`, or `outcome:"failed"` after `fmc_batch_undo`. The
+        board then runs the deferred save and sync on the lease's document title.
+   - Known issue (section 10) still applies: with the live-model lock on, the write may also queue in the aiGate approval queue.
 ## Change log
 - v1 (28 Nov 2026): first version.
 - v1.1 (28 Nov 2026): additive GraphPlan fields; section 9 "As built".
 - v1.2 (28 Nov 2026, 19:40-20:05 EAT): section 8 adds the BUILD.queue FIFO rule and the 19:50 load rule; section 10 Known issues (double approval under the live-model lock); section 11 jailCheck hardening (opts.base, opts.mustExist, reason) and the bindInputsByName / bindFormValues note.
+- v1.3 (28 Nov 2026 20:40 EAT): section 12 (CLI_TOOLS, plan summary graph and inputs_by_id, safe requested_by with CLI graph_request, binder metadata, pane batch_lease findings); section 8 skip rule. Additive only.
