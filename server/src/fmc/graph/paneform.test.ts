@@ -120,7 +120,10 @@ test("apply needs a person's approval: approval step asks; run refused until a p
     const step = approvalStep(apply, "Set the counts");
     assert.equal(step.needs_approval, true);
     assert.deepEqual(step.decide_via, ["graph_approve", "graph_refuse"]);
-    assert.deepEqual(step.request_approval?.args, { action: "request_approval", path: apply.graph, inputs: apply.inputs_by_id, mode: "apply", reason: "Set the counts" });
+    // v1.3: the pane CLI command graph_request records person:<OS user>; the pane never sends requested_by.
+    assert.equal(step.request_approval?.command, "graph_request");
+    assert.deepEqual(step.request_approval?.args, { path: apply.graph, inputs: apply.inputs_by_id, mode: "apply", reason: "Set the counts" });
+    assert.equal("requested_by" in (step.request_approval?.args ?? {}), false);
     const none = runCheck(apply, null);
     assert.equal(none.ok, false);
     if (!none.ok) assert.equal(none.code, "FMC-GRAPH-APPROVAL-NEEDED");
@@ -132,7 +135,11 @@ test("apply needs a person's approval: approval step asks; run refused until a p
     assert.equal(decided.ok, true);
     const go = runCheck(apply, readGraphApproval(item.id, box.env));
     assert.equal(go.ok, true);
-    if (go.ok) assert.deepEqual(go.request.args, { action: "run", path: apply.graph, inputs: apply.inputs_by_id, mode: "apply", approval_id: item.id });
+    // apply never runs through the CLI (FMC-BATCH-LOCKED): it is graph_pane_apply, which holds the lease over the service.
+    if (go.ok) {
+      assert.equal("command" in go.request && go.request.command, "graph_pane_apply");
+      assert.deepEqual(go.request.args, { path: apply.graph, inputs: apply.inputs_by_id, approval_id: item.id, plan_hash: apply.plan_hash, graph_id: apply.graph_id });
+    }
     const other = realPlan(box, spec, { [spec.fields[0].id]: "9" }, "apply");
     const mismatch = runCheck(other, readGraphApproval(item.id, box.env));
     assert.equal(mismatch.ok, false);

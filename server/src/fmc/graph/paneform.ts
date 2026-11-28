@@ -3,19 +3,23 @@
  * pane (shell GraphsPage + plugin RevitGraphTools) renders what this returns and calls the server CLI with the requests
  * it builds. It never runs a graph, never decides an approval and never writes.
  *
- * Flow (INTERFACES-builder6.md v1.1 section 6):
+ * Flow (INTERFACES-builder6.md v1.1 section 6, v1.3 section 12):
  *   1. fmc_graph_form form  -> PaneForm (controls from the spec).
  *   2. fmc_graph_form bind  -> pane text values -> typed values -> bindFormValues (validate, then Builder 6
  *      bindInputsByName) -> the fmc_dynamo plan request (dry run).
  *   3. fmc_dynamo plan      -> GraphPlan: plan_hash, needs_approval, approval_kind, why.
- *   4. approvalStep(plan)   -> fmc_graph_guard request_approval when needed; a person decides in the pane through the
- *      CLI only (graph_approve / graph_refuse). Python graphs always need a person, in every mode.
- *   5. fmc_graph_form run_check -> runCheck: the run request with approval_id, or why not yet. The server's run gate
- *      (graphRunGate) checks and claims the approval again when the run starts.
+ *   4. approvalStep(plan)   -> the pane CLI command graph_request when needed (records person:<OS user>; the pane never
+ *      sends requested_by); a person decides in the pane through the CLI only (graph_approve / graph_refuse).
+ *      Python graphs always need a person, in every mode.
+ *   5. fmc_graph_form run_check -> runCheck: the run request with approval_id, or why not yet. preview and offline run
+ *      through the CLI (fmc_dynamo run); apply goes through the pane CLI command graph_pane_apply (paneapply.ts), which
+ *      holds a batch_lease over the service in one session, because a CLI apply is always FMC-BATCH-LOCKED. The server's
+ *      run gate (graphRunGate) checks and claims the approval again when the run starts.
  */
 import type { GraphApproval } from "./approvals.js";
 import type { GraphPlan, RunMode } from "./plan.js";
 import { bindFormValues, type FormField, type GraphFormSpec } from "./form.js";
+import type { BoundInput } from "./plan.js";
 
 export type PaneControlKind = "text" | "number" | "slider" | "toggle" | "choice" | "file" | "folder" | "element" | "date";
 
@@ -150,7 +154,7 @@ export function valuesFromPane(spec: Pick<GraphFormSpec, "fields">, texts: Recor
 export interface PlanRequest { tool: "fmc_dynamo"; args: { action: "plan"; path: string; inputs: Record<string, unknown>; mode: RunMode } }
 
 export type PlanRequestResult =
-  | { ok: true; request: PlanRequest; binding: Array<{ given: string; id: string; name: string }> }
+  | { ok: true; request: PlanRequest; binding: BoundInput[] }
   | { ok: false; code: string; message: string; problems: string[] };
 
 /** Validate and bind the form, then the fmc_dynamo plan (dry run) request. Inputs go by node id, as bound. */
@@ -162,15 +166,19 @@ export function planRequest(spec: GraphFormSpec, texts: Record<string, string>, 
   return { ok: true, binding: bound.binding, request: { tool: "fmc_dynamo", args: { action: "plan", path: spec.graph.file, inputs: bound.inputs_by_id, mode } } };
 }
 
-type PlanView = Pick<GraphPlan, "graph" | "inputs_by_id" | "mode" | "plan_hash" | "needs_approval" | "approval_kind" | "approval_why" | "python" | "lock">;
+/** The plan fields the pane passes back. graph is the path; graph_id the kit lock key (fmc_dynamo plan summary, v1.3). */
+export type PlanView = Pick<GraphPlan, "graph" | "graph_id" | "inputs_by_id" | "mode" | "plan_hash" | "needs_approval" | "approval_kind" | "approval_why" | "python" | "lock">;
 
 export interface ApprovalStep {
   needs_approval: boolean;
   kind: GraphPlan["approval_kind"];
   why: string[];
   plan_hash: string;
-  /** The request the pane sends when a person asks for approval; null when none is needed. */
-  request_approval: { tool: "fmc_graph_guard"; args: { action: "request_approval"; path: string; inputs: Record<string, unknown>; mode: RunMode; reason: string } } | null;
+  /**
+   * The pane CLI command a person's "Ask approval" sends; null when none is needed. graph_request records
+   * person:<OS user> itself (v1.3); the pane never sends requested_by.
+   */
+  request_approval: { command: "graph_request"; args: { path: string; inputs: Record<string, unknown>; mode: RunMode; reason: string } } | null;
   /** A person decides through these server CLI commands only, never an MCP tool. */
   decide_via: ["graph_approve", "graph_refuse"];
 }
@@ -182,13 +190,18 @@ export function approvalStep(plan: PlanView, reason: string): ApprovalStep {
   if (plan.python && !why.some((w) => /Python/i.test(w))) why.push("The graph has Python: a person approves every run.");
   return {
     needs_approval: needs, kind: plan.approval_kind, why, plan_hash: plan.plan_hash,
-    request_approval: needs ? { tool: "fmc_graph_guard", args: { action: "request_approval", path: plan.graph, inputs: plan.inputs_by_id, mode: plan.mode, reason: reason.trim() || "Staff run from the Formcraft pane" } } : null,
+    request_approval: needs ? { command: "graph_request", args: { path: plan.graph, inputs: plan.inputs_by_id, mode: plan.mode, reason: reason.trim() || "Staff run from the Formcraft pane" } } : null,
     decide_via: ["graph_approve", "graph_refuse"],
   };
 }
 
+/** preview / offline: fmc_dynamo run through the CLI. */
+export interface CliRunRequest { tool: "fmc_dynamo"; args: { action: "run"; path: string; inputs: Record<string, unknown>; mode: RunMode; approval_id?: string } }
+/** apply: graph_pane_apply (lease, re-plan, run, release in one service session). */
+export interface PaneApplyRequest { command: "graph_pane_apply"; args: { path: string; inputs: Record<string, unknown>; approval_id: string; plan_hash: string; graph_id: string } }
+
 export type RunCheck =
-  | { ok: true; request: { tool: "fmc_dynamo"; args: { action: "run"; path: string; inputs: Record<string, unknown>; mode: RunMode; approval_id?: string } } }
+  | { ok: true; request: CliRunRequest | PaneApplyRequest }
   | { ok: false; code: string; message: string };
 
 /**
@@ -210,5 +223,8 @@ export function runCheck(plan: PlanView, approval: GraphApproval | null, now = n
   const by = (approval.decided_by ?? "").trim();
   if (!by || /^auto/i.test(by)) return { ok: false, code: "FMC-GRAPH-APPROVAL-AUTO", message: "[FMC-GRAPH-APPROVAL-AUTO] Only a person can approve this run." };
   if (approval.status !== "approved") return { ok: false, code: "FMC-GRAPH-APPROVAL-NEEDED", message: `[FMC-GRAPH-APPROVAL-NEEDED] Approval is ${approval.status}.` };
+  if (plan.mode === "apply") {
+    return { ok: true, request: { command: "graph_pane_apply", args: { path: plan.graph, inputs: plan.inputs_by_id, approval_id: approval.id, plan_hash: plan.plan_hash, graph_id: plan.graph_id } } };
+  }
   return { ok: true, request: { tool: "fmc_dynamo", args: { ...base, approval_id: approval.id } } };
 }

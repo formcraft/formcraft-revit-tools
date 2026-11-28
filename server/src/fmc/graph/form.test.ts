@@ -289,5 +289,31 @@ test("binder: names resolve only through Builder 6 bindInputsByName; a shared na
   if (!shared.ok) assert.deepEqual(shared.ambiguous, ["LEVEL"]);
   const byId = bindFormValues({ fields, inputs }, { "id-b": "L2" });
   assert.equal(byId.ok, true);
-  if (byId.ok) { assert.deepEqual(byId.inputs_by_id, { "id-b": "L2" }); assert.deepEqual(byId.binding, [{ given: "id-b", id: "id-b", name: "level" }]); }
+  if (byId.ok) { assert.deepEqual(byId.inputs_by_id, { "id-b": "L2" }); assert.deepEqual(byId.binding, [{ given: "id-b", id: "id-b", name: "level", is_path: false, needs_revit: false, value_kind: "string" }]); }
+});
+
+test("v1.3 metadata: is_path, needs_revit and value_kind come from Builder 6's binder; a relative path value is refused", () => {
+  const box = sandbox();
+  try {
+    const result = graphFormSpec({ file: path.join(box.dyn, "form_inputs.dyn"), kit: box.kit, documentPath: "", env: box.env, checkPackages: false });
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    const spec = result.spec;
+    const by = Object.fromEntries(spec.fields.map((f) => [f.name, f]));
+    for (const f of spec.fields) {
+      const meta = spec.input_meta[f.id];
+      if (!meta) continue;
+      assert.equal(f.path_like, meta.is_path, f.name);
+      assert.equal(f.value_kind, meta.value_kind, f.name);
+    }
+    assert.equal(by["Count"].value_kind, "integer");
+    assert.equal(by["Dry run only"].value_kind, "bool");
+    assert.equal(by["Pick a wall"].needs_revit, true);
+    const relative = bindFormValues(spec, { [by["Output folder"].id]: "out\\here" });
+    assert.equal(relative.ok, false);
+    if (!relative.ok) assert.match(relative.invalid.join(" "), /relative path/);
+    const whole = bindFormValues(spec, { [by["Count"].id]: 2.5 });
+    assert.equal(whole.ok, false);
+    if (!whole.ok) assert.match(whole.invalid.join(" "), /whole number/);
+  } finally { box.done(); }
 });

@@ -45,13 +45,18 @@ export const FMC_GRAPH_FORM_SHAPE = {
 
 export type FmcGraphFormArgs = z.infer<z.ZodObject<typeof FMC_GRAPH_FORM_SHAPE>>;
 
-const PLAN_KEYS = ["graph", "inputs_by_id", "mode", "plan_hash", "needs_approval", "approval_kind", "approval_why", "python", "lock"] as const;
+const PLAN_KEYS = ["graph", "graph_id", "inputs_by_id", "mode", "plan_hash", "needs_approval", "approval_kind", "approval_why", "python", "lock"] as const;
 
 function planView(raw: Record<string, unknown> | undefined): Pick<GraphPlan, typeof PLAN_KEYS[number]> | null {
-  if (!raw || typeof raw.plan_hash !== "string" || typeof raw.graph !== "string") return null;
+  if (!raw || typeof raw.plan_hash !== "string") return null;
+  // v1.3: the fmc_dynamo plan summary gives graph {id, path, sha256}; a full GraphPlan gives graph (path) and graph_id.
+  const g = raw.graph && typeof raw.graph === "object" ? raw.graph as Record<string, unknown> : null;
+  const graph = typeof raw.graph === "string" ? raw.graph : typeof g?.path === "string" ? g.path : "";
+  if (!graph) return null;
+  const graphId = typeof raw.graph_id === "string" ? raw.graph_id : typeof g?.id === "string" ? g.id : "";
   const mode = raw.mode === "apply" || raw.mode === "offline" ? raw.mode : "preview";
   return {
-    graph: raw.graph, plan_hash: raw.plan_hash, mode,
+    graph, graph_id: graphId, plan_hash: raw.plan_hash, mode,
     inputs_by_id: raw.inputs_by_id && typeof raw.inputs_by_id === "object" ? raw.inputs_by_id as Record<string, unknown> : {},
     needs_approval: raw.needs_approval !== false, python: raw.python === true,
     approval_kind: (typeof raw.approval_kind === "string" ? raw.approval_kind : "graph_run") as GraphPlan["approval_kind"],

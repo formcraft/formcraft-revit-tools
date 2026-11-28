@@ -17,7 +17,7 @@ import { sha256Text, stableJson } from "./hash.js";
 import { graphsDir, jailCheck, projectRootOf } from "./jail.js";
 import { lockCheck, type LockState } from "./lib.js";
 import { checkPackages, installedPackages, packageFolders, type PackageCheck } from "./packages.js";
-import { bindInputsByName, runNeedsApproval, type RunMode } from "./plan.js";
+import { bindInputsByName, runNeedsApproval, type BoundInput, type InputMeta, type RunMode, type ValueKind } from "./plan.js";
 import { readAllowlist } from "./allowlist.js";
 import { scanGraphText } from "./scan.js";
 
@@ -45,10 +45,12 @@ export interface FormField {
   options_source?: "graph" | "revit";
   /** File picker filter or hint saved on the node, when any. */
   hint_path?: string;
-  /** Needs the open Revit to fill (element selection, Revit dropdowns). The spec itself never asks Revit. */
+  /** Needs the open Revit to fill: Builder 6 input_meta.needs_revit (v1.3), or an element picker. The spec never asks Revit. */
   needs_revit: boolean;
-  /** A path-like value. At run time it must stay inside the project jail (rule in section 4 of the spec). */
+  /** A path value: Builder 6 input_meta.is_path (v1.3). The run gate refuses a relative value; it must be a full path in the jail. */
   path_like: boolean;
+  /** Builder 6 input_meta.value_kind (v1.3): the value's type that binding checks. Absent for a field that is not a marked input. */
+  value_kind?: ValueKind;
   description: string;
 }
 
@@ -63,6 +65,8 @@ export interface GraphFormSpec {
   fields: FormField[];
   /** The graph's marked inputs as Builder 6 reads them (parseDyn): what bindInputsByName resolves names against. */
   inputs: DynPort[];
+  /** Builder 6 bindInputsByName metadata for every marked input, by node id (is_path, needs_revit, value_kind). */
+  input_meta: Record<string, InputMeta>;
   outputs: FormOutput[];
   has_python: boolean;
   python_nodes: Array<{ id: string; name: string; engine: string; from_string: boolean }>;
@@ -295,8 +299,14 @@ export function graphFormSpec(args: SpecArgs): SpecResult {
   if (form.custom_nodes.length) form.warnings.push(`Custom nodes (${form.custom_nodes.length}) are not opened here; fmc_graph_guard scan reports them.`);
   if (packageCheck && !packageCheck.ok) form.warnings.push(`Packages missing or older: ${[...packageCheck.missing, ...packageCheck.older].join(", ")}.`);
   if (packageCheck?.not_allowed.length) form.warnings.push(`Packages not allowed (D3/allowlist): ${packageCheck.not_allowed.join(", ")}.`);
-  const needsRevit = form.fields.some((field) => field.needs_revit) || inspect?.needs_revit === true;
-  const fields = form.fields;
+  // v1.3: is_path, needs_revit and value_kind come from Builder 6's binder (the one source); widget, range and options stay here.
+  const inputMeta = bindInputsByName({ inputs: inspect?.inputs ?? [] }, {}).meta;
+  const fields = form.fields.map((field): FormField => {
+    const meta = metaFor(inputMeta, field.id);
+    if (!meta) return field;
+    return { ...field, needs_revit: meta.needs_revit || field.kind === "element", path_like: meta.is_path, value_kind: meta.value_kind };
+  });
+  const needsRevit = fields.some((field) => field.needs_revit) || inspect?.needs_revit === true;
   const outputs = form.outputs;
   const spec: GraphFormSpec = {
     action: "spec",
@@ -305,7 +315,7 @@ export function graphFormSpec(args: SpecArgs): SpecResult {
       file, real, name: text(graph.Name) || pathOf(file).basename(file, ".dyn"), uuid: text(graph.Uuid),
       description: text(graph.Description), tier: claimed.tier, sha256,
     },
-    fields, inputs: inspect?.inputs ?? [], outputs,
+    fields, inputs: inspect?.inputs ?? [], input_meta: inputMeta, outputs,
     has_python: hasPython,
     python_nodes: form.python,
     custom_nodes: form.custom_nodes,
@@ -328,7 +338,7 @@ export function graphFormSpec(args: SpecArgs): SpecResult {
 }
 
 export type BindResult =
-  | { ok: true; inputs_by_id: Record<string, unknown>; binding: Array<{ given: string; id: string; name: string }> }
+  | { ok: true; inputs_by_id: Record<string, unknown>; binding: BoundInput[]; meta: Record<string, InputMeta> }
   | { ok: false; code: "FMC-GRAPH-FORM-INPUT"; message: string; unknown: string[]; ambiguous: string[]; invalid: string[] };
 
 /**
@@ -342,8 +352,7 @@ export function bindFormValues(spec: Pick<GraphFormSpec, "fields" | "inputs">, v
   const invalid: string[] = [];
   for (const row of bound.binding) {
     const field = spec.fields.find((item) => item.id.toLowerCase() === row.id.toLowerCase());
-    if (!field) continue;
-    const problem = valueProblem(field, bound.by_id[row.id]);
+    const problem = valueProblem(field, row, bound.by_id[row.id]);
     if (problem) invalid.push(`${row.given}: ${problem}`);
   }
   if (!bound.ok || invalid.length) {
@@ -354,25 +363,36 @@ export function bindFormValues(spec: Pick<GraphFormSpec, "fields" | "inputs">, v
     ].filter(Boolean).join("; ");
     return { ok: false, code: "FMC-GRAPH-FORM-INPUT", message: `[FMC-GRAPH-FORM-INPUT] ${parts}. Inputs: ${spec.inputs.map((f) => f.name).join(", ")}.`, unknown: bound.unknown, ambiguous: bound.ambiguous, invalid };
   }
-  return { ok: true, inputs_by_id: bound.by_id, binding: bound.binding };
+  return { ok: true, inputs_by_id: bound.by_id, binding: bound.binding, meta: bound.meta };
 }
 
-function valueProblem(field: FormField, value: unknown): string {
-  switch (field.kind) {
-    case "number":
-    case "integer": {
+function metaFor(meta: Record<string, InputMeta>, id: string): InputMeta | undefined {
+  return meta[id] ?? Object.values(meta).find((m) => m.id.toLowerCase() === id.toLowerCase());
+}
+
+const FULL_PATH = /^[a-zA-Z]:[\\/]|^\/[^/]/;
+
+/**
+ * A bound value against its input. The type is Builder 6's value_kind and is_path (v1.3); the slider range and the
+ * dropdown options are the form layer's own. A relative path is refused here too (the run gate refuses it as FMC-GRAPH-JAIL).
+ */
+function valueProblem(field: FormField | undefined, row: BoundInput, value: unknown): string {
+  if (field?.options) return field.options.some((option) => option.value === value || option.label === value) ? "" : "not one of the options";
+  switch (row.value_kind) {
+    case "integer":
+    case "decimal": {
       const n = num(value);
       if (n === undefined) return "not a number";
-      if (field.kind === "integer" && !Number.isInteger(n)) return "not a whole number";
-      if (field.min !== undefined && n < field.min) return `below ${field.min}`;
-      if (field.max !== undefined && n > field.max) return `above ${field.max}`;
+      if (row.value_kind === "integer" && !Number.isInteger(n)) return "not a whole number";
+      if (field?.min !== undefined && n < field.min) return `below ${field.min}`;
+      if (field?.max !== undefined && n > field.max) return `above ${field.max}`;
       return "";
     }
-    case "boolean": return typeof value === "boolean" ? "" : "not true or false";
-    case "string": case "file": case "folder": case "date": return typeof value === "string" ? "" : "not text";
-    case "dropdown":
-      if (field.options && !field.options.some((option) => option.value === value || option.label === value)) return "not one of the options";
+    case "bool": return typeof value === "boolean" ? "" : "not true or false";
+    default:
+      if (field?.kind === "element") return "";
+      if (typeof value !== "string") return "not text";
+      if (row.is_path && value.trim() && !FULL_PATH.test(value.trim())) return "a relative path; give a full path inside the project folder";
       return "";
-    default: return "";
   }
 }
