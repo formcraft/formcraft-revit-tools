@@ -298,6 +298,12 @@ async function main() {
         const r = paneRelease(command, input as Record<string, unknown>, process.env.USERNAME || "unknown");
         return print(r, "error" in r);
       }
+      // BSF-3: a person lists, approves or rejects a family overwrite (load/reload/save over an existing family) in the pane. Never MCP tools.
+      case "family_load_list": case "family_load_approve": case "family_load_reject": {
+        const { paneFamilyLoad } = await import("./familyload_pane.js");
+        const r = paneFamilyLoad(command, input as Record<string, unknown>, process.env.USERNAME || "");
+        return print(r, "error" in r);
+      }
       // F134: a person approves or rejects a family_overwrite (replacing a staged family) in the pane. Never MCP tools.
       case "family_overwrite_list": case "family_overwrite_approve": case "family_overwrite_reject": {
         const r = paneFamilyApproval(command, input as Record<string, unknown>, process.env.USERNAME || "");
