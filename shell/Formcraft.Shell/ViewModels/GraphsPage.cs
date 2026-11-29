@@ -154,7 +154,7 @@ namespace Formcraft.Shell.ViewModels
             {
                 var names = _graphs.Select(g => g.File).ToList();
                 pick.Add(new ChoiceSetting(_store, "graph", "Graph", names, Math.Max(0, names.IndexOf(Selected?.File ?? "")), dropdown: true,
-                    changed: _ => _ = LoadForm()));
+                    changed: v => { _ = LoadForm(); }));
                 if (Selected is GraphEntry sel)
                     pick.Add(new ReadOnlySetting("Where", (sel.Tier == "K" ? "Kit" : "Project draft") + " · " + sel.Status + (sel.Python ? " · has Python" : "") + (sel.Lock.Length > 0 ? " · lock " + sel.Lock : "")));
             }
