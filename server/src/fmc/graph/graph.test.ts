@@ -302,7 +302,7 @@ test("jail: inside passes; '..', outside and a link that leaves the project are 
   assert.equal(jailCheck(path.join(root, "..", "x.dyn"), root).ok, false);
   assert.equal(jailCheck(path.join(os.tmpdir(), "elsewhere.dyn"), root).ok, false);
   const outside = tmp("b6out-");
-  fs.symlinkSync(outside, path.join(root, "escape"), "dir");
+  fs.symlinkSync(outside, path.join(root, "escape"), "junction");
   assert.equal(jailCheck(path.join(root, "escape", "x.dyn"), root).ok, false);
   assert.equal(pathInputsOutsideJail({ a: path.join(outside, "f.csv"), b: "plain text" }, root).length, 1);
   assert.equal(projectRootOf("/p/Proj/01_WIP/M/a.rvt"), "/p/Proj");
