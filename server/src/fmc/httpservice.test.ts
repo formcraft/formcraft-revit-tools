@@ -139,6 +139,8 @@ function fakeHealth(over: Partial<HealthReport> = {}): HealthReport {
     schedule: [],
     memory: { free_mb: 3000, tier: "ok", paused: false } as unknown as HealthReport["memory"],
     hw: {} as HealthReport["hw"],
+    last_auto_free: null,
+    guard_warnings: [],
     coordination: {} as HealthReport["coordination"],
     jobs: { queued: 0, running: 0, last_finished: null },
     ...over,

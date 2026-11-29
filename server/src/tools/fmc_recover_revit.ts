@@ -3,13 +3,21 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { instancesFolder, probePort } from "../fmc/connect.js";
 import { withRevitConnection } from "../utils/ConnectionManager.js";
 import { batchBoard } from "../fmc/batchline.js";
-import { applyRecovery, buildRecoveryPlan, HEBERT_ROLES } from "../fmc/recover.js";
+import { buildRecoveryPlan, HEBERT_ROLES } from "../fmc/recover.js";
+import { gatedApply, issuePlan } from "../fmc/recovergate.js";
+import { loadAiConfig } from "../fmc/aiuse_io.js";
+import { loadConfig } from "../fmc/policy.js";
+import { currentClient } from "../fmc/fairqueue.js";
+import { batchLease } from "../fmc/target.js";
 import { liveActions, liveInput } from "../fmc/recover-live.js";
 
 export const FMC_RECOVER_DESCRIPTION =
   "Recover crashed or hung Revit. plan (the default) is read-only: it names each open document's title and path, whether it is " +
-  "workshared, the last sync and last save it can see, and the risk that unsaved work may be lost. It never closes a responsive, " +
-  "healthy instance. apply needs the confirm token from plan, and force_unsaved=true when unsaved or unsynced changes were found. " +
+  "workshared, its modified (unsaved) flag from the add-in, the last sync and last save it can see, and the risk that unsaved work may be lost. " +
+  "It never closes a responsive, healthy instance; hung needs two plans at least 30 s apart that agree, with no live job and no dialog. " +
+  "plan issues a single-use confirm token bound to plan_hash, valid 30 minutes. apply needs that token, a person's recover_apply " +
+  "approval in the pane (testing mode with auto_approve may approve it, logged), and force_unsaved=true plus a person's " +
+  "recover_force_unsaved approval when unsaved or unsynced changes were found. Stop AI refuses apply. " +
   "Apply closes only crashed or hung instances (graceful close, then kill), starts Revit 2025, and reopens the documents that were " +
   "open, or recovery.documents in fmc_guard.json. Put the five HEBERT HOSTELS models there (architecture, structural, electrical, " +
   "plumbing, site). Workshared files are opened as a new local by Revit. Originals on D: are not written. " +
@@ -20,18 +28,24 @@ const shape = {
   action: z.enum(["plan", "apply"]).optional().default("plan"),
   confirm: z.string().optional().describe("apply: the confirm token returned by plan"),
   force_unsaved: z.boolean().optional().describe("apply: required when plan found unsaved or unsynced changes"),
+  batch_lease: z.string().optional().describe("apply: your batch lease, if you hold one on a document being reopened"),
 };
 
 function reply(body: unknown, isError = false) {
   return { content: [{ type: "text" as const, text: JSON.stringify(body, null, 2) }], isError };
 }
 
-export async function runRecoverRevit(args: { action?: "plan" | "apply"; confirm?: string; force_unsaved?: boolean }) {
+export async function runRecoverRevit(args: { action?: "plan" | "apply"; confirm?: string; force_unsaved?: boolean; batch_lease?: string }, client = currentClient()) {
   const input = await liveInput(instancesFolder());
-  const plan = buildRecoveryPlan(input);
-  liveActions.log(`[FMC-RECOVER] plan confirm issued for close [${plan.would_close.join(",") || "none"}]; unsaved=${plan.unsaved}`);
-  if ((args.action ?? "plan") === "plan") return reply({ ...plan, hebert_roles: HEBERT_ROLES });
-  const result = await applyRecovery(plan, args, {
+  if ((args.action ?? "plan") === "plan") {
+    const plan = issuePlan(buildRecoveryPlan(input));
+    liveActions.log(`[FMC-RECOVER] plan token issued for plan_hash ${plan.plan_hash.slice(0, 12)} close [${plan.would_close.join(",") || "none"}]; unsaved=${plan.unsaved}`);
+    return reply({ ...plan, hebert_roles: HEBERT_ROLES });
+  }
+  let ai = null;
+  try { ai = loadAiConfig(loadConfig().config); } catch { ai = null; }
+  const lease = (args.batch_lease ?? "").trim() || batchLease.getStore() || undefined;
+  const result = await gatedApply(args, { input, ai, lease, client, actions: {
     ...liveActions,
     verify: async (doc) => {
       let port: number | undefined;
@@ -51,7 +65,7 @@ export async function runRecoverRevit(args: { action?: "plan" | "apply"; confirm
     },
     requeue: () => batchBoard().requeueForRecovery(),
     resume: () => batchBoard().resumeAfterRecovery(),
-  });
+  } });
   return reply(result, !result.ok);
 }
 

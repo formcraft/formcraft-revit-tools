@@ -587,6 +587,14 @@ export class BatchBoard {
     return { lease: holder.id, client: holder.client };
   }
 
+  /** Read-only: the holder with how long since its heartbeat and its writes in flight (fmc_recover_revit adoption). */
+  holderLiveness(document: string): { lease: string; client: string; beat_age_ms: number; writes_in_flight: number } | null {
+    this.sweep();
+    const holder = this.holderFor(document);
+    if (!holder) return null;
+    return { lease: holder.id, client: holder.client, beat_age_ms: Math.max(0, this.now() - holder.lastBeat), writes_in_flight: holder.writesInFlight };
+  }
+
   status(lease?: string, client?: string): Record<string, unknown> {
     this.sweep();
     if (lease) return this.one(lease);

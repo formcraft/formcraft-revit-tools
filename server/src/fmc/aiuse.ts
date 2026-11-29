@@ -94,6 +94,7 @@ export const COMMAND_GROUPS: Record<string, string> = {
 
 /** Never AI-run on a project model, whatever the switch or band: admins (people) only. */
 export const NEVER: Record<string, string> = {
+  fmc_recover_revit_apply: "closing or restarting Revit (a person approves recover_apply)",
   create_structural_framing_system: "structure",
   delete_element: "deleting", operate_element: "moving or deleting arbitrary elements", send_code_to_revit: "running arbitrary code",
   fmc_link_add: "links (coordination)", fmc_link_pin: "links (coordination)", fmc_reload_link: "links (coordination)",
@@ -102,6 +103,8 @@ export const NEVER: Record<string, string> = {
   fmc_new_local: "files (new local)",
   fmc_dynamo: "running a Dynamo graph",
   fmc_script_run: "running a library script",
+  fmc_hw_free: "closing views to free memory",
+  fmc_hw_host: "changing this PC's graphics settings (GPU preference or Revit.ini)",
   fmc_central_build: "creating a workshared central (save as central)",
   fmc_central_promote: "saving a workshared central onto the share",
   fmc_central_selftest: "synchronising a workshared central (self-test)",
