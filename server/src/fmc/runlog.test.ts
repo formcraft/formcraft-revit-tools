@@ -31,7 +31,8 @@ test("a run log and a result folder become one pass/fail line per batch", () => 
   assert.equal(summary.errors.length, 0);
   assert.equal(summary.rows.length, 2);
   assert.match(formatRows(summary.rows), /PASS B09/);
-  assert.match(formatRows(summary.rows), /FAIL B10/);
+  // RN-8: a batch refused by FMC-BATCH-LOCKED is BLOCKED, not FAIL.
+  assert.match(formatRows(summary.rows), /BLOCKED B10/);
 });
 // F124 fix (28 Nov): the real RUN_ALL_log.txt is sectioned ("==== job"), not one line per batch, and a result JSON is
 // { label, steps: [...] }. These read fixtures laid out like the 23 Nov F26901 night run.

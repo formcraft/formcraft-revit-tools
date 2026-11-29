@@ -65,7 +65,7 @@ test("the add-in handler opens no transaction, and the server sends fmc_reload_l
     assert.equal(/new\s+TransactionGroup\s*\(/.test(source), false);
     assert.equal(/new\s+SubTransaction\s*\(/.test(source), false);
   }
-  assert.match(handler, /type\.LoadFrom\(ModelPathUtils\.ConvertUserVisiblePathToModelPath\(given\), new WorksetConfiguration\(\)\)/);
+  assert.match(handler, /type\.LoadFrom\(ModelPathUtils\.ConvertUserVisiblePathToModelPath\(given\), config \?\? new WorksetConfiguration\(\)\)/);
   assert.match(handler, /type\.Reload\(\)/);
   assert.match(handler, /GetLinkedFileStatus/);
   assert.match(handler, /GetLinkDocument/);

@@ -32,7 +32,9 @@ test("the weekly report traces every number to a file and counts syncs per model
   const r = buildReport("Weekly project report", sources(), { ...opts, period: "This month" });
   assert.match(r.markdown, /2 open review items, 1 overdue/);
   assert.match(r.markdown, /\| F26001-FMC-ZZ-ZZ-M3-A-0001\.rvt \| wip_to_shared \| 2026-10-13 \| 2 \| 1 new, 1 resolved \|/);
-  assert.doesNotMatch(r.markdown, /F99999/);
+  // RT-4: the other project's model is never a QA row; it is only named in the "Models left out" line.
+  assert.doesNotMatch(r.markdown, /\| F99999/);
+  assert.match(r.markdown, /Models left out \(not F26001\): F99999-OTHER\.rvt\./);
   assert.match(r.markdown, /\| A model \| 2 \|/);
   assert.doesNotMatch(r.markdown, /S model/);
   assert.match(r.markdown, /\| NAME F \|/);

@@ -222,9 +222,9 @@ export async function runFmcPdfReview(args: FmcPdfReviewArgs, io: PdfReviewIo = 
       if (dry) return { written: false, file: tableFile, note: "dry_run true: the rows are not written." };
       try {
         fs.mkdirSync(path.win32.dirname(tableFile), { recursive: true });
-        const head = fs.existsSync(tableFile) ? "" : csvLine(SHEET_CHECKS_HEADER) + "\r\n";
+        const head = fs.existsSync(tableFile) ? "" : csvLine(SHEET_CHECKS_HEADER); // csvLine ends each line with \r\n
         const at = (io.now ?? (() => new Date()))().toISOString();
-        fs.appendFileSync(tableFile, head + sheetCheckRows(pdf, rows, at).map((row) => csvLine(row)).join("\r\n") + "\r\n");
+        fs.appendFileSync(tableFile, head + sheetCheckRows(pdf, rows, at).map((row) => csvLine(row)).join(""));
         return { written: true, file: tableFile, rows: rows.length };
       } catch (error) {
         return { written: false, file: tableFile, reasons: [error instanceof Error ? error.message : String(error)] };

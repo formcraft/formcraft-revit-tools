@@ -220,7 +220,8 @@ test("PR-23/PR-1: record appends SheetChecks rows to the Exchange folder and ret
   const pdf = path.join(dir, "A-101.pdf");
   fs.writeFileSync(pdf, tinyPdf());
   const env = { ...process.env, LOCALAPPDATA: local, APPDATA: path.join(dir, "Roaming"), USERPROFILE: dir } as NodeJS.ProcessEnv;
-  const guard: GuardConfig = { ...DEFAULT_CONFIG, image_dir: "", reports_dir: reports } as GuardConfig;
+  // The SheetChecks row is a file write, so it goes through the write_roots rule like every other write.
+  const guard: GuardConfig = { ...DEFAULT_CONFIG, image_dir: "", reports_dir: reports, write_roots: [dir] } as GuardConfig;
   const io = {
     env, guard, facts: [pages[1]], renderer: { kind: "pdftoppm" as const, command: "pdftoppm" }, now: () => new Date("2026-11-28T09:00:00Z"),
     run: (request: { dir: string }) => {
