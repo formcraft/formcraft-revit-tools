@@ -79,10 +79,10 @@ namespace Formcraft.Shell.ViewModels
             Groups.Clear();
             var filters = new SettingItem[]
             {
-                new ChoiceSetting(_store, "changes.scope", "Document", new[] { ThisDocument, EveryDocument }, changed: _ => { _ = Refresh(); }),
-                new ChoiceSetting(_store, "changes.period", "When", Periods, changed: _ => { _ = Refresh(); }),
-                new ChoiceSetting(_store, "changes.category", "Category", _categories, dropdown: _categories.Count > 6, changed: _ => { _ = Refresh(); }),
-                new ChoiceSetting(_store, "changes.user", "Who", _users, dropdown: _users.Count > 6, changed: _ => { _ = Refresh(); },
+                new ChoiceSetting(_store, "changes.scope", "Document", new[] { ThisDocument, EveryDocument }, changed: v => { _ = Refresh(); }),
+                new ChoiceSetting(_store, "changes.period", "When", Periods, changed: v => { _ = Refresh(); }),
+                new ChoiceSetting(_store, "changes.category", "Category", _categories, dropdown: _categories.Count > 6, changed: v => { _ = Refresh(); }),
+                new ChoiceSetting(_store, "changes.user", "Who", _users, dropdown: _users.Count > 6, changed: v => { _ = Refresh(); },
                     hint: "The Revit user Revit recorded. Counts on this page are never a ranking (rule 9)."),
             };
             Groups.Add(new SettingsGroup("Filters", filters));
