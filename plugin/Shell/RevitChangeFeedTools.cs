@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Threading.Tasks;
 using Formcraft.Shell.Services;
 using RevitMCPCommandSet.Services.Fmc.ChangeFeed;
+using revit_mcp_plugin.Fmc;
 
 namespace revit_mcp_plugin.Shell
 {
