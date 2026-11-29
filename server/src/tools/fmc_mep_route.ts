@@ -24,7 +24,7 @@ export const FMC_MEP_ROUTE_DESCRIPTION =
   "needs batch_lease. Each piece and each fitting is its own subtransaction, so one failure does not roll the rest back. HEBERT HOSTELS, a " +
   "central and protected_paths are refused. Coordinates are mm in the model's internal coordinates. Nothing is saved.";
 
-const vec3 = z.tuple([z.number(), z.number(), z.number()]);
+const vec3 = z.array(z.number()).length(3); // [x, y, z]; not z.tuple: the Claude API refuses array "items" (schemas.test)
 const box = z.object({ id: z.string().optional(), kind: z.string().optional(), min: vec3, max: vec3 });
 
 export const FMC_MEP_ROUTE_SHAPE = {

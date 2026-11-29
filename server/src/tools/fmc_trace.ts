@@ -79,7 +79,7 @@ export const FMC_TRACE_DESCRIPTION =
   "FMC-ROUTE-NONE with the constraint that rules every route out. " +
   "Example: action leak, document F26901-FMC-ZZ-ZZ-M3-P-0001_USER. Example: action continuity, document F26901-FMC-ZZ-ZZ-M3-E-0001_USER.";
 
-const vec3 = z.tuple([z.number(), z.number(), z.number()]);
+const vec3 = z.array(z.number()).length(3); // [x, y, z]; not z.tuple: the Claude API refuses array "items" (schemas.test)
 const slopeValue = z.union([z.number(), z.string()]);
 
 export const ROUTE_SHAPE = z.object({
