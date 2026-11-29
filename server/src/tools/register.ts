@@ -144,6 +144,9 @@ export async function registerTools(server: McpServer): Promise<RegistrationRepo
   const hiddenInFmcProfile = new Set([
     "say_hello", "color_elements", "tag_all_walls", "tag_all_rooms", "store_project_data", "store_room_data",
     "query_stored_data", "export_room_data", "search_modules", "use_module",
+    // build plan item 32 (Emlyn 28 Nov, decision 5): ai_element_filter retires; select_by's filter engine replaces it.
+    // FMC_TOOL_PROFILE=full still lists it for one release.
+    "ai_element_filter",
   ]);
 
   // Two or more Revits: every tool takes an optional `revit` (a project or document name, a pid or a port) saying which
@@ -195,6 +198,10 @@ export async function registerTools(server: McpServer): Promise<RegistrationRepo
       failed.push({ file, error: message });
       console.error(`注册工具 ${file} 时出错:`, error);
     }
+  }
+  // Research 59: Navisworks switched off: a small stand-in explains why fmc_navis is missing.
+  if (appOff.has("fmc_navis") && !registered.includes("fmc_navis")) {
+    try { (await import("./fmc_navis.js")).navisOffStub(server, "The hub switched Navisworks off (not installed on this PC, or switched off in fmc_apps)."); } catch { /* the stand-in is optional */ }
   }
   lastRegistration = { registered, skipped, failed };
   if (failed.length) {

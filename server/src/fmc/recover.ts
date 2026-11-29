@@ -7,13 +7,15 @@
  * and closing a dead process do not need the add-in.
  */
 import { createHash } from "node:crypto";
+import { FLIGHT_FRESH_MS, QUEUE_ONLY_FRESH_MS, modalDialogTitle } from "./notidle.js";
 
 export const DEFAULT_HEARTBEAT_S = 90;
 export const REVIT_EXE = "C:\\Program Files\\Autodesk\\Revit 2025\\Revit.exe";
 
 export const HEBERT_ROLES = ["architecture", "structural", "electrical", "plumbing", "site"] as const;
 
-export type InstanceHealth = "healthy" | "crashed" | "hung";
+/** suspected_hung: unwell on one sample, or held back by a live job or a dialog; never closed (P-fmc_recover_revit-03). */
+export type InstanceHealth = "healthy" | "crashed" | "hung" | "suspected_hung";
 
 export interface ObservedProcess {
   pid: number;
@@ -28,6 +30,8 @@ export interface ObservedDocument {
   path: string;
   workshared?: boolean;
   family?: boolean;
+  /** The add-in's DocState.IsModified (InstanceRegistry.cs:54). Absent on an older add-in or a torn file: unknown. */
+  modified?: boolean;
 }
 
 export interface ObservedInstance {
@@ -39,7 +43,8 @@ export interface ObservedInstance {
   documents: ObservedDocument[];
 }
 
-export interface JobHint { pid?: number; port?: number; state: string; command?: string }
+/** age_s: seconds since the job started. Missing means unknown, which counts as live (Revit may be working). */
+export interface JobHint { pid?: number; port?: number; state: string; command?: string; age_s?: number }
 export interface SyncHint { title?: string; path?: string; last_sync?: string | null; next_sync?: string | null }
 export interface RecoveryDocument { role?: string; title?: string; path: string; workshared?: boolean }
 
@@ -62,6 +67,10 @@ export interface DocumentReport {
   unsynced: boolean;
   unsaved: boolean;
   unsaved_known: boolean;
+  /** The add-in's modified flag for this document, or null when it was not recorded. */
+  modified: boolean | null;
+  /** The instance file's updated time the modified flag comes from. */
+  modified_as_of: string | null;
   protected_original: boolean;
   open_as: "file" | "new_local_from_central";
   risk: string;
@@ -70,7 +79,11 @@ export interface DocumentReport {
 export interface RecoveryPlan {
   action: "plan";
   ok: true;
+  /** The single-use nonce from the server's nonce store (recovergate.ts). Empty until the tool issues one. Not a human approval. */
   confirm: string;
+  /** SHA-256 of the facts an approval is bound to: close pids, each document's path, title, unsaved, modified, unsynced, and plan.unsaved. */
+  plan_hash: string;
+  expires_at?: string;
   unsaved: boolean;
   heartbeat_s: number;
   needs_addin: string[];
@@ -94,7 +107,18 @@ export interface RecoveryInput {
   protectedRoots: string[];
   documents: RecoveryDocument[];
   revitExe?: string;
+  /** Modal dialog title for a pid ("" for none). Defaults to notidle's read-only modalDialogTitle. */
+  modalDialog?: (pid: number) => string;
+  /** First unwell sample per pid (two samples at least 30 s apart are needed for hung). Defaults to this module's store. */
+  samples?: Map<number, { first: number }>;
+  /** Last known instance snapshots kept under the recovery folder (for an instance whose file is gone). */
+  lastKnown?: ObservedInstance[];
 }
+
+export const HUNG_CONFIRM_MS = 30_000;
+const hungSamples = new Map<number, { first: number }>();
+/** Test hook: forget the first hung samples. */
+export function resetHungSamples(): void { hungSamples.clear(); }
 
 const NEEDS_ADDIN = [
   "The plugin heartbeat is the instance file's updated time. Without the add-in a silent Revit is not called hung.",
@@ -131,33 +155,69 @@ function processOf(pid: number, processes: ObservedProcess[]): ObservedProcess |
   return processes.find((p) => p.pid === pid && /revit/i.test(p.name));
 }
 
-export function classifyInstance(inst: ObservedInstance, input: Pick<RecoveryInput, "now" | "heartbeatS" | "processes" | "portOpen">): { health: InstanceHealth; close: boolean; reasons: string[] } {
+function liveJob(inst: ObservedInstance, jobs: JobHint[]): JobHint | undefined {
+  return jobs.find((j) => (j.pid === inst.pid || (j.port != null && j.port === inst.port)) && (j.state === "running" || j.state === "queued") &&
+    !(typeof j.age_s === "number" && j.age_s * 1000 >= (j.state === "queued" ? QUEUE_ONLY_FRESH_MS : FLIGHT_FRESH_MS)));
+}
+
+/**
+ * P-fmc_recover_revit-03 (RV-3): hung with close:true needs several signals: two samples at least 30 s apart that agree
+ * the instance is unwell, no live job, no modal dialog, and at the confirming sample at least two signals, one of them
+ * not the heartbeat (not responding, port closed). One stale heartbeat, or one responding:false sample, is never enough.
+ * A gone process and WerFault stay crashed as before.
+ */
+export function classifyInstance(
+  inst: ObservedInstance,
+  input: Pick<RecoveryInput, "now" | "heartbeatS" | "processes" | "portOpen"> & Partial<Pick<RecoveryInput, "jobs" | "modalDialog" | "samples">>,
+): { health: InstanceHealth; close: boolean; reasons: string[] } {
   const proc = processOf(inst.pid, input.processes);
   const fault = werFaultFor(inst.pid, input.processes);
+  const samples = input.samples ?? hungSamples;
   const reasons: string[] = [];
   if (!proc) {
+    samples.delete(inst.pid);
     reasons.push("process is gone");
     if (fault) reasons.push("WerFault is present for this pid");
     return { health: "crashed", close: false, reasons };
   }
   if (fault) {
+    samples.delete(inst.pid);
     reasons.push("WerFault is present for this pid");
     return { health: "crashed", close: true, reasons };
-  }
-  if (proc.responding === false) {
-    reasons.push("process is not responding");
-    return { health: "hung", close: true, reasons };
   }
   const open = input.portOpen(inst.port);
   const updated = inst.updated ? Date.parse(inst.updated) : NaN;
   const stale = !Number.isFinite(updated) || input.now - updated > input.heartbeatS * 1000;
-  if (stale && !open) {
-    reasons.push(`no plugin heartbeat for more than ${input.heartbeatS}s and the port is not accepting`);
-    return { health: "hung", close: true, reasons };
+  const notResponding = proc.responding === false;
+  if (!notResponding && open) {
+    samples.delete(inst.pid);
+    if (stale) reasons.push(`plugin heartbeat is older than ${input.heartbeatS}s; the process is responding and the port is open, so it is left alone`);
+    return { health: "healthy", close: false, reasons };
   }
-  if (stale) reasons.push(`plugin heartbeat is older than ${input.heartbeatS}s; the process is responding and the port is open, so it is left alone`);
-  if (!open) reasons.push("the plugin port is not accepting; the process is responding, so it is left alone");
-  return { health: "healthy", close: false, reasons };
+  const signals: string[] = [];
+  if (notResponding) signals.push("process is not responding");
+  if (!open) signals.push("the plugin port is not accepting");
+  if (stale) signals.push(`no plugin heartbeat for more than ${input.heartbeatS}s`);
+  const held = (why: string) => ({ health: "suspected_hung" as const, close: false, reasons: [...signals, why] });
+  const job = liveJob(inst, input.jobs ?? []);
+  if (job) { samples.delete(inst.pid); return held(`a live job (${job.command ?? job.state}) is running for this instance: Revit is working, not hung, so it is left alone`); }
+  let dialog = "";
+  try { dialog = (input.modalDialog ?? modalDialogTitle)(inst.pid); } catch { dialog = ""; }
+  if (dialog) { samples.delete(inst.pid); return held(`a dialog is open for this pid (${dialog}): a person or a prompt is in the way, so it is left alone`); }
+  const prior = samples.get(inst.pid);
+  if (!prior) {
+    samples.set(inst.pid, { first: input.now });
+    return held(`first unwell sample; suspected hung, being confirmed: plan again at least ${HUNG_CONFIRM_MS / 1000}s later`);
+  }
+  const gap = input.now - prior.first;
+  if (gap < HUNG_CONFIRM_MS) return held(`suspected hung; the confirming sample must be at least ${HUNG_CONFIRM_MS / 1000}s after the first (${Math.round(gap / 1000)}s so far)`);
+  const independent = signals.filter((s) => !s.startsWith("no plugin heartbeat"));
+  if (signals.length < 2 || independent.length < 1) return held(`only one signal (${signals.join(", ")}); one signal is never enough to close Revit`);
+  return {
+    health: "hung",
+    close: true,
+    reasons: [`two samples ${Math.round(gap / 1000)}s apart agree`, ...signals, "no live job for this instance", "no modal dialog for this pid"],
+  };
 }
 
 function syncFor(doc: ObservedDocument, syncs: SyncHint[]): SyncHint | undefined {
@@ -166,14 +226,18 @@ function syncFor(doc: ObservedDocument, syncs: SyncHint[]): SyncHint | undefined
   return syncs.find((s) => (s.path && norm(s.path) === path) || (s.title && s.title.trim().toLowerCase() === title));
 }
 
-function reportDocument(doc: ObservedDocument, input: RecoveryInput, ids: { pid: number; port: number }): DocumentReport {
+/**
+ * P-fmc_recover_revit-02 (RV-1): unsaved follows the add-in's modified flag (InstanceRegistry.cs:54), never the job
+ * log. A stale running or queued job row does not make a saved document unsaved. unsynced stays the batch sync record.
+ */
+function reportDocument(doc: ObservedDocument, input: RecoveryInput, ids: { pid: number; port: number; updated?: string }): DocumentReport {
   const sync = syncFor(doc, input.syncs);
-  const running = input.jobs.some((j) => (j.pid === ids.pid || (j.port != null && j.port === ids.port)) && (j.state === "running" || j.state === "queued"));
   const unsynced = !!(doc.workshared && sync?.next_sync);
-  const unsaved = running;
+  const modified = typeof doc.modified === "boolean" ? doc.modified : null;
+  const unsaved = modified === true;
   const lastSave = input.fileMtime(doc.path);
   const protectedOriginal = underRoot(doc.path, input.protectedRoots);
-  const known = unsynced || unsaved;
+  const asOf = ids.updated ?? null;
   return {
     title: doc.title,
     path: doc.path,
@@ -183,28 +247,48 @@ function reportDocument(doc: ObservedDocument, input: RecoveryInput, ids: { pid:
     last_save: lastSave,
     unsynced,
     unsaved,
-    unsaved_known: known,
+    unsaved_known: modified !== null,
+    modified,
+    modified_as_of: asOf,
     protected_original: protectedOriginal,
     open_as: doc.workshared ? "new_local_from_central" : "file",
-    risk: known
-      ? "Unsaved or unsynced work may be lost. Apply needs force_unsaved=true."
-      : "Unsaved work may be lost: the add-in does not record IsModified. Last save is the file time when it could be read.",
+    risk: unsaved || unsynced
+      ? `Unsaved or unsynced work may be lost (${unsaved ? `the add-in reports this document modified${asOf ? ` as of ${asOf}` : ""}` : "a sync is due"}). Apply needs force_unsaved=true and a person's approval.`
+      : modified === false
+        ? `The add-in reports no unsaved change${asOf ? ` as of ${asOf}` : ""}. Work done after that snapshot may still be lost.`
+        : "The modified state was not recorded for this document (older add-in, or a torn or missing instance file). Unsaved work may be lost.",
   };
+}
+
+function findObserved(path: string, title: string, sets: ObservedInstance[][]): { doc: ObservedDocument; updated?: string } | undefined {
+  const key = norm(path);
+  for (const set of sets) {
+    for (const inst of set) {
+      const doc = inst.documents.find((d) => (key && norm(d.path) === key) || (!key && title && d.title.toLowerCase() === title.toLowerCase()));
+      if (doc) return { doc, updated: inst.updated };
+    }
+  }
+  return undefined;
 }
 
 function reopenFrom(instances: ClassifiedInstance[], configured: RecoveryDocument[], input: RecoveryInput): DocumentReport[] {
   if (configured.length) {
-    return configured.map((doc) => reportDocument({
-      title: doc.title ?? doc.role ?? "",
-      path: doc.path,
-      workshared: doc.workshared === true,
-      family: false,
-    }, input, { pid: 0, port: 0 }));
+    return configured.map((doc) => {
+      // The modified flag comes from the live snapshot, else the last copy kept under the recovery folder.
+      const seen = findObserved(doc.path, doc.title ?? "", [input.instances, input.lastKnown ?? []]);
+      return reportDocument({
+        title: doc.title ?? doc.role ?? "",
+        path: doc.path,
+        workshared: doc.workshared === true,
+        family: false,
+        ...(seen && typeof seen.doc.modified === "boolean" ? { modified: seen.doc.modified } : {}),
+      }, input, { pid: 0, port: 0, updated: seen?.updated });
+    });
   }
   const seen = new Set<string>();
   const out: DocumentReport[] = [];
   for (const inst of instances) {
-    if (inst.health === "healthy") continue;
+    if (inst.health === "healthy" || inst.health === "suspected_hung") continue;
     for (const doc of inst.documents) {
       const key = norm(doc.path) || doc.title.toLowerCase();
       if (seen.has(key)) continue;
@@ -215,28 +299,29 @@ function reopenFrom(instances: ClassifiedInstance[], configured: RecoveryDocumen
   return out;
 }
 
-export function confirmToken(closePids: number[], documents: { path: string }[], unsaved: boolean): string {
-  const body = JSON.stringify({
-    close: [...closePids].sort((a, b) => a - b),
-    documents: documents.map((d) => norm(d.path)).sort(),
-    unsaved,
-  });
-  return createHash("sha256").update(body).digest("hex").slice(0, 16);
+/** FINAL 2.3: the plan hash an approval and a nonce are bound to. A changed close list, document or unsaved fact differs. */
+export function planHash(closePids: number[], documents: DocumentReport[], unsaved: boolean): string {
+  const docs = documents.map((d) => ({ path: norm(d.path), title: d.title, unsaved: d.unsaved, modified: d.modified, unsynced: d.unsynced }))
+    .sort((a, b) => (a.path + "|" + a.title).localeCompare(b.path + "|" + b.title));
+  const body = JSON.stringify({ close: [...closePids].sort((a, b) => a - b), documents: docs, unsaved });
+  return createHash("sha256").update(body).digest("hex");
 }
 
 export function buildRecoveryPlan(input: RecoveryInput): RecoveryPlan {
   const instances = input.instances.map((inst) => {
     const kind = classifyInstance(inst, input);
-    const documents = inst.documents.map((doc) => reportDocument(doc, input, { pid: inst.pid, port: inst.port }));
+    const documents = inst.documents.map((doc) => reportDocument(doc, input, { pid: inst.pid, port: inst.port, updated: inst.updated }));
     return { pid: inst.pid, port: inst.port, ...kind, documents };
   });
   const reopen = reopenFrom(instances, input.documents, input);
-  const unsaved = instances.some((i) => i.documents.some((d) => d.unsaved_known)) || reopen.some((d) => d.unsaved_known);
+  // The job log never contributes: unsaved is the add-in's modified flag or a due sync.
+  const unsaved = instances.some((i) => i.documents.some((d) => d.unsaved || d.unsynced)) || reopen.some((d) => d.unsaved || d.unsynced);
   const would_close = instances.filter((i) => i.close).map((i) => i.pid);
   const plan: RecoveryPlan = {
     action: "plan",
     ok: true,
     confirm: "",
+    plan_hash: "",
     unsaved,
     heartbeat_s: input.heartbeatS,
     needs_addin: NEEDS_ADDIN,
@@ -246,10 +331,11 @@ export function buildRecoveryPlan(input: RecoveryInput): RecoveryPlan {
     healthy_left_alone: instances.filter((i) => i.health === "healthy").map((i) => i.pid),
     risk: unsaved
       ? "Unsaved or unsynced changes were found. Apply needs force_unsaved=true. Unsaved work may be lost."
-      : "No unsaved change was found in the job log or the batch sync record. Unsaved work may still be lost if it was never recorded.",
+      : "The add-in reports no modified document and no sync is due. Work after the last snapshot, or in a document whose modified state was not recorded, may still be lost.",
     revit_exe: input.revitExe || REVIT_EXE,
   };
-  plan.confirm = confirmToken(would_close, reopen, unsaved);
+  const bound = [...reopen, ...instances.filter((i) => i.close).flatMap((i) => i.documents)];
+  plan.plan_hash = planHash(would_close, bound, unsaved);
   return plan;
 }
 

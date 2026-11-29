@@ -126,6 +126,8 @@ jobs:
         run: dotnet run --project tests/dialogrules/DialogRuleEngine.Tests.csproj -c Release --nologo
       - name: Family editor rules tests
         run: dotnet run --project tests/famedit/FmcFamEditRules.Tests.csproj -c Release --nologo
+      - name: Filter engine core tests (criteria, three-valued logic, cursors, polygons)
+        run: dotnet run --project tests/filter/FilterCore.Tests.csproj -c Release --nologo
       - name: Line pattern pick tests (fmc_generate_bind legend faces)
         run: dotnet run --project tests/linepattern/LinePatternPick.Tests.csproj -c Release --nologo
       - name: Plane loop tests (G011 outline_planes and profile_planes)

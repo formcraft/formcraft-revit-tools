@@ -20,7 +20,7 @@ import { wireGrids } from "../fmc/grids.js";
 import { jobBusyReason, leaseBusyReason } from "../fmc/busyreason.js";
 import { admitWrite, memoryGate } from "../fmc/memory.js";
 import { screenScript, scriptLimit } from "../fmc/scriptguard.js";
-import { CACHED_READS, compactReply, invalidateIfWrite, putCachedRead, takeCachedRead, wantsFull } from "../fmc/readcache.js";
+import { CACHED_READS, compactReply, fullReply, invalidateIfWrite, putCachedRead, takeCachedRead, wantsFull } from "../fmc/readcache.js";
 import { stampAppliedDocument } from "../fmc/applieddoc.js";
 
 export class RevitClientConnection {
@@ -177,7 +177,7 @@ export class RevitClientConnection {
   }
 
   public async sendCommand(command: string, params: any = {}, timeoutMs: number = 120000, long?: LongJobOptions): Promise<any> {
-    if (command === "send_code_to_revit" || command === "fmc_new_local" || command === "fmc_grids_from_link") {
+    if (command === "send_code_to_revit" || command === "fmc_new_local" || command === "fmc_grids_from_link" || command === "fmc_connect_fixture") {
       const code = params && typeof params.code === "string" ? params.code : "";
       const problem = screenScript(code, scriptLimit(), { allowFullScan: params?.allow_full_scan === true });
       if (problem) throw new Error(problem.message);
@@ -223,7 +223,7 @@ export class RevitClientConnection {
 
   /** Drop elements another user owns, or that are not current. An older add-in has no currency command: the write still goes. */
   private async screenOwnership(command: string, params: any, aimed: string | undefined): Promise<{ params: any; skipped: SkippedElement[]; stopped: boolean }> {
-    if (command === "fmc_revit_file" || command === "fmc_undo" || command === "fmc_new_local" || command === "fmc_elem_currency") {
+    if (command === "fmc_revit_file" || command === "fmc_undo" || command === "fmc_new_local" || command === "fmc_elem_currency" || command === "fmc_hw_free" || command === "fmc_hw_host") {
       return { params, skipped: [], stopped: false };
     }
     const ids = [...new Set(namedElementIds(params))];
@@ -275,6 +275,18 @@ export class RevitClientConnection {
       if (command === "fmc_grids_from_link") {
         const wire = wireGrids(params ?? {});
         return stampAppliedDocument(await this.sendRaw(wire.command, wire.params, timeoutMs, long), active, params);
+      }
+      // fmc_hw_host is gate-only: the lease, lock and AI gate passed; fmc_hw then writes the PC setting itself.
+      if (command === "fmc_hw_host") {
+        return { gated: true, document: params?.document ?? null, sent_to_revit: false };
+      }
+      // B4: the gate saw fmc_connect_fixture; the add-in command is send_code_to_revit with the fixed script.
+      if (command === "fmc_connect_fixture") {
+        return stampAppliedDocument(await this.sendRaw("send_code_to_revit", params ?? {}, timeoutMs, long), active, params);
+      }
+      // The gate saw fmc_hw_free; the add-in command is fmc_hw with action free.
+      if (command === "fmc_hw_free") {
+        return stampAppliedDocument(await this.sendRaw("fmc_hw", { ...(params ?? {}), action: "free" }, timeoutMs, long), active, params);
       }
       return stampAppliedDocument(await this.sendRaw(command, params, timeoutMs, long), active, params);
     };
@@ -340,7 +352,7 @@ export class RevitClientConnection {
     const doc = decision.document?.path || decision.document?.title || named || "active";
     if (CACHED_READS[command]) {
       const hit = takeCachedRead(command, params, doc);
-      if (hit !== undefined) return attachResolvedDocument(wantsFull(params) ? hit : compactReply(hit), decision.document);
+      if (hit !== undefined) return attachResolvedDocument(wantsFull(params) ? fullReply(command, hit) : compactReply(hit), decision.document);
     }
     const pid = open?.pid;
     const run = () => retryWhileBusy(() => this.sendOnce(command, params, timeoutMs, long),
@@ -354,7 +366,7 @@ export class RevitClientConnection {
     const finish = (value: unknown) => {
       if (CACHED_READS[command]) putCachedRead(command, params, doc, value);
       invalidateIfWrite(command, named);
-      const body = CACHED_READS[command] && !wantsFull(params) ? compactReply(value) : value;
+      const body = CACHED_READS[command] && !wantsFull(params) ? compactReply(value) : fullReply(command, value);
       return attachResolvedDocument(body, decision.document);
     };
     try {
