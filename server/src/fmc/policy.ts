@@ -344,6 +344,8 @@ export const READ_VIA_SEND_COMMAND = new Set<string>([
   "fmc_datum_read",
   // Sheets, title-block legend zone and an existing keynote legend. No transaction.
   "fmc_keynote_legend",
+  // Every Revit warning with failure id, level, workset and owner. No transaction, nothing deleted.
+  "fmc_warnings",
   // GAP-18 fmc_print_sets: sheets and the view and sheet sets in the model. No transaction.
   "fmc_print_sets_read",
   // GAP-26 fmc_groups: types and instances (unused, nesting, text, mirrored facts). No transaction.
