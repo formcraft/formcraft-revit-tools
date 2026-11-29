@@ -113,7 +113,7 @@ export async function runFmcQueue(args: FmcQueueArgs, env: NodeJS.ProcessEnv = p
       ...(filtered ? { total: rows.length } : {}),
       ...(scoped.length > limit ? { more: scoped.length - limit } : {}),
       me,
-      mine: scoped.filter((row) => row.mine).length,
+      mine: scoped.filter((row) => isMine(row, me)).length,
       by_tool: countByTool(scoped),
       jobs: scoped.slice(0, limit),
       batches: batchBoard().snapshot(),

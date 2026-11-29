@@ -17,8 +17,8 @@ function args(partial: Record<string, unknown>): FmcPdfReviewArgs {
   return z.object(FMC_PDF_REVIEW_SHAPE).parse(partial);
 }
 
-function textOf(result: { content?: Array<{ text?: string }>; isError?: boolean }): Record<string, any> {
-  return { ...(JSON.parse(result.content?.[0]?.text ?? "{}") as Record<string, unknown>), isError: result.isError === true };
+function textOf(result: { content?: ReadonlyArray<object>; isError?: boolean }): Record<string, any> {
+  return { ...(JSON.parse((result.content?.[0] as { text?: string } | undefined)?.text ?? "{}") as Record<string, unknown>), isError: result.isError === true };
 }
 
 const pages: PageFact[] = [
@@ -146,8 +146,8 @@ test("fmc_pdf_review reads a real PDF with the shipped pdfjs (Windows path of im
   const file = nodePath.join(dir, "A-101.pdf");
   nodeFs.writeFileSync(file, tinyPdf());
   const env = { ...process.env, LOCALAPPDATA: dir };
-  const res = await runPdfReviewLive({ pdf_path: file, pages: [1], dpi: 110, dry_run: true }, { env, guard: {} as never, renderer: null });
-  const body = JSON.parse(res.content[0].text);
+  const res = await runPdfReviewLive(args({ pdf_path: file, pages: [1], dpi: 110, dry_run: true }), { env, guard: {} as never, renderer: null });
+  const body = JSON.parse((res.content[0] as { text: string }).text);
   assert.notEqual(body.code, "FMC-PDF-READ", body.message);
   assert.equal(body.dry_run, true);
   assert.equal(body.checks.length, 1);
@@ -176,7 +176,7 @@ test("PR-21/PR-6: a vector-only page read with pdf.js 6 has ink and is not blank
   nodeFs.writeFileSync(file, vectorPdf());
   const env = { ...process.env, LOCALAPPDATA: dir };
   const res = await runPdfReviewLive(args({ pdf_path: file, pages: [1, 7] }), { env, guard: {} as never, renderer: null });
-  const body = JSON.parse(res.content[0].text);
+  const body = JSON.parse((res.content[0] as { text: string }).text);
   assert.equal(body.checks.length, 1);
   assert.equal(body.checks[0].has_ink, true);
   assert.equal(body.checks[0].blank, false);
@@ -184,7 +184,7 @@ test("PR-21/PR-6: a vector-only page read with pdf.js 6 has ink and is not blank
   assert.deepEqual(body.pages_not_found, [7]);
   assert.equal(body.page_count, 1);
   assert.equal(body.summary.verdict, "CHECK");
-  const again = JSON.parse((await runPdfReviewLive(args({ pdf_path: file, pages: [1] }), { env, guard: {} as never, renderer: null })).content[0].text);
+  const again = JSON.parse(((await runPdfReviewLive(args({ pdf_path: file, pages: [1] }), { env, guard: {} as never, renderer: null })).content[0] as { text: string }).text);
   assert.equal(again.cached_pages, 1);
   nodeFs.rmSync(dir, { recursive: true, force: true });
 });

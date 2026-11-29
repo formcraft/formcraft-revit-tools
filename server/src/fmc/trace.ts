@@ -1032,6 +1032,8 @@ export interface TraceSummary {
   tool: "fmc_trace";
   read_only: true;
   pass: boolean;
+  status: "PASS" | "FAIL" | "PROVISIONAL";
+  status_reason?: string;
   document?: { title: string; path: string };
   active_unchanged?: boolean;
   limits_status: ResolvedLimits["status"];

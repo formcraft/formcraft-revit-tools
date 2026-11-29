@@ -93,7 +93,7 @@ export async function roomEdits(project: string, node: string, uniqueIds: string
       `To see which still exist without rebuilding, call edits with unique_ids from the record's made list (${record.made.length} ids).`);
     const live = await liveFacts(uniqueIds);
     const deleted = uniqueIds.filter((u) => !live.get(u));
-    return { record, edits: deleted.map((u): Edit => ({ unique_id: u, key: "", kind: "deleted" })), baseline: "no snapshots: only deletions can be found" };
+    return { record, edits: deleted.map((u): Edit => ({ unique_id: u, key: "", kind: "deleted", sentence: `${u} was deleted`, adoptable: false })), baseline: "no snapshots: only deletions can be found" };
   }
   const live = await liveFacts(record.elements.map((e) => e.unique_id));
   return { record, edits: findEdits(record.elements, live, new Set(record.keep ?? [])) };
