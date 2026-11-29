@@ -189,6 +189,15 @@
     "note": "Folder tree, models from the kit templates"
   },
   {
+    "id": "GAP-16",
+    "area": "Engine",
+    "group": "Structure",
+    "feature": "BS 8666 bar bending schedule with cover and spacing checks",
+    "status": "Built, Revit check due",
+    "ref": "fmc_rebar_schedule, docs/tools/fmc_rebar_schedule.md",
+    "note": "Read-only. No dry run and no transaction. Reads Rebar sets: mark, bar type, diameter, quantity, Revit bar length, shape name and A to F/R, layout and spacing, host cover settings and bar centre lines. The server builds the BS 8666 schedule (member, bar mark, type and size, number, length of each bar from the BS 8666:2020 shape-code formula or Revit's length, rounded up to 25 mm, shape code, A to E/R, mass from Table 1 unit masses) and checks cover against the host settings and min_cover_mm (call, else rebar.min_cover_mm), clear spacing against max(bar, aggregate + 5, 20) with aggregate_mm (call, else rebar.max_aggregate_mm, else a provisional 20 mm that cannot PASS), and bar marks used for different bars. Failures carry element ids. JSON and CSV under %LOCALAPPDATA%\\Formcraft\\rebar. Needs a Revit check."
+  },
+  {
     "id": "F17",
     "area": "App",
     "group": "Setup",
@@ -250,6 +259,15 @@
     "status": "Built, Revit check due",
     "ref": "LD1-LD4, #100, #104",
     "note": "SLD, risers, schematics, controls. LD5 (sheets from the Sheet Register, Gate D in QA, the pane's Generate button) is step E2 of docs/PLAN_ENGINEERING_SERVICES.md (F78)"
+  },
+  {
+    "id": "GAP-23",
+    "area": "Engine",
+    "group": "Energy",
+    "feature": "Energy analytical model report, gbXML export and check, and the envelope U-value, UA and WWR check",
+    "status": "Built, Revit check due",
+    "ref": "fmc_energy (modes envelope, analytical, export, check), fmc_energy_export, docs/tools/fmc_energy.md",
+    "note": "envelope: read-only U per type, UA and WWR checks (unchanged). analytical: read-only EnergyDataSettings (by property name), location and base points, whether the main EnergyAnalysisDetailModel exists with its spaces, zones, surfaces and openings, rooms and spaces not placed, unbounded or without a level, surfaces with no adjacent space, and Revit warnings; never creates the model. export: fmc_energy_export (WRITE_COMMANDS: live-model lock, batch lease) writes <model>_gbXML_<yyyyMMdd-HHmm>.xml or a sanitised name ONLY in the open .rvt's folder, refuses unsaved, cloud, non-.rvt, outside-folder, guard-refused and existing files, dry_run defaults true, never saves or syncs; if Revit needs a transaction the export runs in a TransactionGroup that is rolled back. check: offline gbXML counts (Campus, Building, Space, Surface, Opening) and findings (no AdjacentSpaceId, missing space refs, zero areas, missing or undefined constructions) for a file inside the project folder. Needs a Revit check."
   },
   {
     "id": "F24",
@@ -1197,6 +1215,15 @@
     "note": "L011-F25 / plan item 61. Reads E57 (cartesian or spherical, Float/Integer/ScaledInteger, pose applied) and LAS 1.0-1.4 with a built-in reader, no new dependency; LAZ is detected and refused (decompress to LAS first). fmc_pointcloud_read (no transaction) gives element meshes in metres in shared or internal coordinates. Optional offset, then ICP (yaw + translation by default) rejected beyond max_shift_m / max_rotation_deg. Per element: points, signed mean, p95, max, mean shift and WITHIN / OFF / NO-COVERAGE. dry_run defaults true and writes nothing; dry_run false writes a CSV and JSON in an allowed folder, never overwriting. Kit 03_Master_Data/FMC_PointCloud.json; the sample is PROVISIONAL. Needs a Revit check."
   },
   {
+    "id": "F133",
+    "area": "App",
+    "group": "Core",
+    "feature": "Change record and sync feed (F19, NBRB/DITACO)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_change_feed, fmc_change_feed_read, docs/tools/fmc_change_feed.md",
+    "note": "Read-only timeline of what changed, who and when: the hub call ledger (who started each call: ai, pane, job, schedule, cli), hook runs, batches' created elements, the sync log and managed save/sync clocks, and Revit's own record from fmc_change_feed_read plus a lasting JSONL log under %APPDATA%/Formcraft/ledger/model-changes (hooked at plugin startup and document open, with key-parameter before/after values; Check › Changes shows the timeline). Times are labeled with their time zone. Logging defaults on (`change_feed_logging`) and keeps 12 months of JSONL (`change_feed_retention_months`), set from the kit or %APPDATA%/Formcraft/config.json, not fmc_guard.json; A-0001 and HEBERT HOSTELS omit before/after values. Counts are never per person. fmc_changes flags on request. Never syncs, saves, reloads latest, relinquishes, checks out, opens or closes a model, and starts no transaction (decision 5, rule 6); tests scan the sources for those calls and fmc_change_feed_read is a policy read. Counts never per person."
+  },
+  {
     "id": "F134",
     "area": "Engine",
     "group": "Families",
@@ -1267,5 +1294,15 @@
     "status": "Built, Revit check due",
     "ref": "fmc_stairs_check, docs/tools/fmc_stairs_check.md",
     "note": "Read-only. No dry run and no transaction, including no rollback. Reads stairs (runs, landings, associated railings), ramps and railings in the host and loaded links and compares them with the standards bank: stairs.riser_max, stairs.going_min, stairs.width_min, stairs.risers_per_flight_max, stairs.landing_depth, stairs.handrail_height, guards.stair_and_landing, accessibility.ramp_gradient_max, accessibility.ramp, and with accessible=true accessibility.stair and accessibility.handrail. Every element gets a result row. Every check is pass, fail, not_applicable (with the reason) or provisional (the number or the measurement cannot be confirmed, so it cannot PASS), with measured, required, the bank key and the clause. 2R+G (550 to 700 mm) and the minimum handrail count are PROVISIONAL defaults, labelled, because the bank has no key for them; they need the owner's confirmation. Headroom is not measured here (use fmc_headroom). Ramp gradient is the Maximum Incline (1/x); ramp rise is approximate; a sketched ramp has no width in Revit. JSON under %LOCALAPPDATA%\\Formcraft\\stairs_check. No pictures. Needs a Revit check."
+  },
+  {
+    "id": "F185",
+    "gap": "GAP-03",
+    "area": "Model",
+    "group": "Core",
+    "feature": "GAP-03: renumber doors, windows, rooms, sheets, views and grids by rule (fmc_numbering)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_numbering, fmc_numbering_apply, docs/NUMBERING.md",
+    "note": "Doors and windows renumber Mark, rooms Room Number, sheets Sheet Number, views the Detail Number of each viewport (restarts on every sheet), grids Grid Name (vertical numeric, horizontal alphabetic). One row per element: old, new, rename, unchanged, skipped with a reason, or error. dry_run defaults true. Any duplicate resulting number is an error on every item that carries it and nothing is written. Order: plan position, current, by room (doors and windows follow the room they open into), by level (blocks of 100) or by path (plan polyline). The dry run carries a diff of every rename. At most 50 renames per write: a bigger plan is written in numbered batches, and a batch that alone would leave a duplicate is refused. A write is fmc_numbering_apply: one transaction per batch, all or nothing, old values re-checked (a stale plan rolls back), temporary names so swaps never collide, batch_lease and references, never saves or syncs, refused on a central model and HEBERT HOSTELS. The kit has no numbering table: prefixes D, W, A and the widths are labelled defaults that need confirmation (a kit change request). Offline tests only so far; needs a Revit check on a _Staging copy."
   }
 ]

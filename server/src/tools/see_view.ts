@@ -12,6 +12,7 @@ import { projectFolderOf } from "../fmc/aiuse.js";
 import { batchBoard } from "../fmc/batchline.js";
 import { currentClient } from "../fmc/fairqueue.js";
 import { currentCaller } from "../fmc/caller.js";
+import { guardModelCheck } from "../fmc/modelcheck.js";
 
 /** The filter engine's arguments on select_by (FILTER_TOOL_SPEC.md 3.1). */
 const FILTER_SHAPE = {
@@ -220,7 +221,9 @@ export function registerSeeViewTool(server: McpServer) {
     async (args) => {
       try {
         const r = await withRevitConnection((c) => c.sendCommand("fmc_model_check", args));
-        return { content: [{ type: "text" as const, text: JSON.stringify(r, null, 2) }] };
+        // a check that threw is an error, never "No problems found" (see fmc/modelcheck.ts)
+        const g = guardModelCheck(r);
+        return { content: [{ type: "text" as const, text: JSON.stringify(g.body, null, 2) }], ...(g.isError ? { isError: true } : {}) };
       } catch (e) {
         return { content: [{ type: "text" as const, text: `model_check: ${e instanceof Error ? e.message : String(e)}` }], isError: true };
       }
