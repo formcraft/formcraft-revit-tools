@@ -51,7 +51,7 @@ test("the approval line names the edit groups", () => {
 test("the AI gate refuses a real delete_type before anything else", () => {
   const gate = read("server", "src", "fmc", "aigate.ts");
   const at = gate.indexOf("deletesTypes(params)");
-  assert.ok(at > 0 && at < gate.indexOf("const dryRun = command"));
+  assert.ok(at > 0 && at < gate.indexOf("const dryRun ="));
 });
 
 test("plan_only starts no transaction of any kind (no borrowing on a workshared local)", () => {
