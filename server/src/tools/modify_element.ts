@@ -7,6 +7,7 @@ import { decodeKeynoteFile, keynoteTableWarnings } from "../fmc/library.js";
 import { executePropertyLineBatch } from "../fmc/propertyline.js";
 import { documentTarget } from "../fmc/target.js";
 import { touchedIds, viewImage } from "./see_view.js";
+import { typeBatchRefusal, wireParams } from "../fmc/systypes.js";
 
 function reply(body: unknown, isError = false) {
   return { content: [{ type: "text" as const, text: typeof body === "string" ? body : JSON.stringify(body, null, 2) }], isError };
@@ -33,7 +34,7 @@ function attachKeynoteFileWarnings(ops: Array<{ op?: string; path?: unknown }>, 
   result.warnings = [...prev, ...notes];
 }
 
-export const MODEL_EDIT_OPS = ["copy", "rotate", "mirror", "join", "unjoin", "switch_join", "cut", "uncut", "pin", "unpin", "delete", "move", "set_param", "change_type", "attach", "duplicate_type", "create_roof",
+export const MODEL_EDIT_OPS = ["copy", "rotate", "mirror", "join", "unjoin", "switch_join", "cut", "uncut", "pin", "unpin", "delete", "move", "set_param", "change_type", "attach", "duplicate_type", "edit_type", "delete_type", "create_roof",
   "create_railing", "create_stair", "room_separation", "opening", "shaft",
   "create_view", "duplicate_view", "set_view", "override", "hide", "unhide", "create_filter", "create_template", "apply_template",
   "create_sheet", "place_view", "open_view",
@@ -76,8 +77,24 @@ export const MODIFY_MODEL_DESCRIPTION =
   "e.g. Top Constraint \"Level 2\"; on_type changes the type, so every element of it) · " +
   "change_type {ids, type_name | type_id} · " +
   "attach {ids (walls), target (roof, floor or ceiling id), side top|base} · " +
-  "duplicate_type {type (source type id), new_name, layers?: [{function: Structure|Substrate|Insulation|Finish1|Finish2|Membrane, " +
-  "material, width_mm}], params?: {name: value}} · " +
+  "System-type editor (one engine; every edit answers a row in items, a failed row rolls the batch back unless partial true): " +
+  "duplicate_type {type (source type id) | type_name + kind, new_name (a name already used is refused, FMC-TYPE-NAME-TAKEN), EDITS} · " +
+  "edit_type {type | type_name + kind (wall|floor|roof|ceiling|stair|stair_run|stair_landing|pipe|duct|cable_tray), EDITS} (edits the " +
+  "existing type in place: every element of it changes) · delete_type {type} (never run: deleting a type needs a person, " +
+  "FMC-NEEDS-PERSON; with plan_only it lists what uses the type). EDITS: layers [{function: Structure|Substrate|Insulation|Finish1|" +
+  "Finish2|Membrane|StructuralDeck, material, width_mm, wraps?}] (replace all) · layer_edits [{index (0 = exterior/top), width_mm?, " +
+  "function?, material?, wraps?} | {insert_at, function, width_mm, material?} | {index, remove: true}] · core {exterior_shell_layers, " +
+  "interior_shell_layers} · structural_layer (index) · wrapping {openings, ends} (walls) — walls, floors, roofs and compound ceilings · " +
+  "params {name: value} · stair {max_riser_mm, min_tread_mm, min_run_width_mm, run_type, landing_type, left_support, right_support, " +
+  "middle_support, middle_supports_number} · stair_run {riser_thickness_mm, tread_thickness_mm, nosing_length_mm, structural_depth_mm, " +
+  "material} · stair_landing {thickness_mm} · routing {add: [{group: segments|elbows|junctions|crosses|transitions|unions|" +
+  "mechanical_joints|caps|transitions_rect_round|transitions_rect_oval|transitions_oval_round, part (\"Family : Type\", segment name " +
+  "or id), min_mm?, max_mm?, index?}], remove: [{group, index}], preferred_junction: tee|tap} (pipe and duct types) · segment_sizes " +
+  "{segment?, add: [{nominal_mm, id_mm, od_mm}], remove: [nominal_mm]} (pipe types; the segment is shared) · fittings {elbow, tee, cross, " +
+  "transition, union} and fitting_params {\"Type Properties name\": \"Family : Type\"} (cable tray types). Type definitions only: " +
+  "no run is sized, routed or changed. Conduit types: fmc_conduit apply. plan_only true (the batch flag, type ops only) reads and " +
+  "answers before, after, instances and would_borrow with no transaction: nothing changes and nothing is borrowed on a workshared " +
+  "local; use it, not dry_run, to preview type edits. · " +
   "create_roof {outline_mm (closed loop), level, type_name?, slope_deg? (every edge) or slopes_deg: [deg or null per edge, " +
   "edge i runs from point i to i+1], overhang_mm?, offset_mm?} (gable: slope on the long edges, null on the gable ends; hip: every edge) · " +
   "create_railing {path_mm, level, type_name?, host? (floor id, or a stair id to rail its treads)} · " +
@@ -254,11 +271,60 @@ export function batchHasExtent(ops: Array<{ op?: string }>): boolean {
 }
 
 export const UNDO_AI_BATCH_DESCRIPTION =
-  "Formcraft (owner 27 Oct): take back the AI's own work with Revit's Undo. batch_id (modify_model answers it; scripts answer " +
-  "undo_id): that batch and any AI batches made after it; without it, the last count batches (default 1). It never undoes a " +
-  "person's work: if a person changed the model after the batch, it refuses and says what is on top. action status: Revit's undo " +
-  "list as the AI sees it (the AI's batches and a person's changes); redo: the batch the last undo took back. The model must be the " +
-  "active window in Revit; a sync with central or closing the model clears Revit's undo list.";
+  "Formcraft (owner 27 Oct): take back the AI's own work with Revit's Undo. With no action (the default) it only reads: " +
+  "action status is Revit's undo list as the AI sees it (the AI's batches and a person's changes). Nothing is undone unless " +
+  "you pass action undo (or redo) yourself. action undo: batch_id (modify_model answers it; scripts answer undo_id): that " +
+  "batch and any AI batches made after it; without it, the last count batches (default 1). It never undoes a person's work: " +
+  "if a person changed the model after the batch, it refuses and says what is on top. redo: the batch the last undo took " +
+  "back. dry_run true with undo (or redo): the plan, i.e. the batches it would take back, with the same refusals (a person's " +
+  "work on top), and nothing posted; call it before an undo. The model must be the active window in Revit; a sync with " +
+  "central or closing the model clears Revit's undo list.";
+
+/** undo_ai_batch's inputs. UB-1: action defaults to status (a read); undo and redo must be asked for by name. */
+export const UNDO_AI_BATCH_SHAPE = {
+  action: z.enum(["status", "undo", "redo"]).optional().default("status")
+    .describe("status (default): read the undo list, nothing changes. undo / redo: post Revit's Undo / Redo; only when a person asked for it."),
+  batch_id: z.string().max(40).optional(),
+  count: z.number().int().min(1).max(20).optional(),
+  dry_run: z.boolean().optional()
+    .describe("UB-2: with action undo or redo, return what would be taken back (and what would block it) without posting anything."),
+};
+
+export type UndoAiBatchArgs = { action?: "status" | "undo" | "redo"; batch_id?: string; count?: number; dry_run?: boolean };
+
+/**
+ * The first socket call undo_ai_batch makes. A missing action is a status read (UB-1): only an explicit
+ * action "undo" or "redo" reaches fmc_undo (a write).
+ */
+export function undoAiBatchCall(args: UndoAiBatchArgs): { command: "fmc_undo" | "fmc_undo_status"; params: Record<string, unknown> } {
+  const action = args?.action ?? "status";
+  if (action !== "undo" && action !== "redo") return { command: "fmc_undo_status", params: {} };
+  // UB-2: a dry run is a read (fmc_undo_status, never fmc_undo), so it needs no lease and posts nothing
+  if (args.dry_run === true) {
+    if (action === "redo") return { command: "fmc_undo_status", params: { action: "redo_plan" } };
+    return {
+      command: "fmc_undo_status",
+      params: { action: "plan", ...(args.batch_id ? { batch_id: args.batch_id } : {}), ...(args.count ? { count: args.count } : {}) },
+    };
+  }
+  return {
+    command: "fmc_undo",
+    params: { action, ...(args.batch_id ? { batch_id: args.batch_id } : {}), ...(args.count ? { count: args.count } : {}) },
+  };
+}
+
+/**
+ * UB-2: an add-in from before the dry run answers a plan request with plain status. Say so rather than let it pass for a plan.
+ */
+export function undoDryRunReply(params: Record<string, unknown>, result: any): [unknown, boolean] {
+  const wanted = params?.action === "plan" || params?.action === "redo_plan";
+  if (!wanted || result?.dry_run === true) return [result, false];
+  return [{
+    dry_run: false, posted: false,
+    error: "[FMC-UNDO-DRYRUN-UNSUPPORTED] The installed add-in has no undo dry run; nothing was undone. Here is the undo list instead.",
+    status: result,
+  }, true];
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -266,15 +332,15 @@ export function registerModifyModelTool(server: McpServer) {
   server.tool(
     "undo_ai_batch",
     UNDO_AI_BATCH_DESCRIPTION,
-    {
-      action: z.enum(["undo", "redo", "status"]).optional().default("undo"),
-      batch_id: z.string().max(40).optional(),
-      count: z.number().int().min(1).max(20).optional(),
-    },
+    UNDO_AI_BATCH_SHAPE,
     async (args) => {
       try {
-        if (args.action === "status") return reply(await withRevitConnection((c) => c.sendCommand("fmc_undo_status", {})));
-        const r = await withRevitConnection((c) => c.sendCommand("fmc_undo", { action: args.action, ...(args.batch_id ? { batch_id: args.batch_id } : {}), ...(args.count ? { count: args.count } : {}) }));
+        const call = undoAiBatchCall(args);
+        if (call.command === "fmc_undo_status") {
+          const s = await withRevitConnection((c) => c.sendCommand(call.command, call.params));
+          return reply(...undoDryRunReply(call.params, s));
+        }
+        const r = await withRevitConnection((c) => c.sendCommand(call.command, call.params));
         if (!r?.posted) return reply(r, !r?.queued && !r?.approval);
         // Revit runs each Undo once it is idle; the add-in posts the next after Revit reports the last
         let s: any;
@@ -301,6 +367,7 @@ export function registerModifyModelTool(server: McpServer) {
     {
       ops: z.array(z.object({ op: z.enum(MODEL_EDIT_OPS) }).passthrough()).min(1).describe("The edits, run in order"),
       dry_run: z.boolean().optional().default(false).describe("Run and roll back: what would change, nothing changed"),
+      plan_only: z.boolean().optional().default(false).describe("Type ops only (edit_type, duplicate_type, delete_type, set_param on_type): read and plan with no transaction. Nothing changes and nothing is borrowed on a workshared local."),
       why: z.string().max(1000).optional().describe("A sentence or two (up to 1000 characters) for the person approving: what this batch is for"),
       picture: z.boolean().optional().default(false).describe("Take a picture of the changed elements and return it with the answer. Default false. A picture is for a failed check or a founder's sign-off, not after every batch."),
       snapshot: z.boolean().optional().describe("Same switch as picture. Default off. Nothing is pictured unless picture or snapshot is true."),
@@ -313,7 +380,9 @@ export function registerModifyModelTool(server: McpServer) {
         const propertyLine = await executePropertyLineBatch(args.ops, args.dry_run, documentTarget.getStore(),
           (command, params) => withRevitConnection((c) => c.sendCommand(command, params)));
         if (propertyLine) return reply(propertyLine.body, propertyLine.isError);
-        const r = await withRevitConnection((c) => c.sendCommand("fmc_model_edit", { ops: args.ops, dry_run: args.dry_run, ...(args.why ? { why: args.why } : {}) }));
+        const refusal = typeBatchRefusal(args.ops as any[], args.plan_only === true);
+        if (refusal) return reply({ applied: false, refused: true, code: refusal.code, ops: refusal.ops, reason: refusal.reason }, true);
+        const r = await withRevitConnection((c) => c.sendCommand("fmc_model_edit", wireParams(args.ops as any[], args.dry_run, args.plan_only === true, args.why)));
         attachKeynoteFileWarnings(args.ops, r);
         const out = reply(r, r?.applied === false && !r?.dry_run) as { content: any[]; isError: boolean };
         // Owner 26 Oct: the AI sees what it did, so it can check its own work like a person glancing at the screen

@@ -832,6 +832,156 @@
       "commandName": "fmc_batch_undo_apply",
       "description": "Formcraft batch undo: one transaction that deletes elements this batch created.",
       "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_watch",
+      "description": "Formcraft: a change ledger of an open model (start, stop, status): a read-only updater and DocumentChanged append JSON lines to 06_QA\\Watch, never the model",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_mep_audit",
+      "description": "Formcraft MEP audit: open pipe/duct connectors, IsWellConnected, base equipment, flow, pressure and fixture units per system (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_stairs_check",
+      "description": "Formcraft stairs check: stair, ramp and handrail facts for the compliance check against kit values (read-only, no transaction)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_datum_read",
+      "description": "Formcraft datum read: project base point, grid and level names, views and instances for the grid, level, dimension and placement dry runs (read-only).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_assets_read",
+      "description": "Formcraft asset register: facility, spaces, types, components and systems for a COBie-style register (read-only).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_print_sets_read",
+      "description": "Formcraft print sets: sheets and the view and sheet sets in the named document (read-only).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_print_sets_apply",
+      "description": "Formcraft print sets: one transaction to create or replace view and sheet sets from the drawing register. Never deletes a set.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_groups_audit",
+      "description": "Formcraft groups: types and instances in the named document (read-only audit).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_extstore_read",
+      "description": "Formcraft: FMC_ExtStore records (FmcId, BatchId, RecipeHash, Source) on elements, by id or every stamped element (read-only; never creates the schema)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_extstore_write",
+      "description": "Formcraft: FMC_ExtStore records stamped on elements in one transaction, under a batch lease; skips elements another user owns",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_schedule_data_read",
+      "description": "Formcraft: a schedule's fields (kind, built-in, type or instance, read-only) and its rows by element id (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_schedule_data_apply",
+      "description": "Formcraft: edited marks, comments and key-schedule values written back in one transaction, under a batch lease; calculated, formula and read-only fields and elements another user owns are refused",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_exports_run",
+      "description": "Formcraft exports (GAP-04): IFC4/DWG/NWC/gbXML from the kit setups into the server's hidden arrival folder in 02_Shared or 03_Published, or a check only (dry_run). The model is not changed.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_wipe_scan",
+      "description": "Formcraft wipe scan (GAP-02): unused view templates and filters, unplaced views and schedules, imported CAD, orphan tags and (Revit 2024+) purgeable elements, with ids and checkout. Read-only.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_wipe_apply",
+      "description": "Formcraft wipe (GAP-02): deletes the checked ids in one transaction under a batch lease; skips elements another user owns.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_match",
+      "description": "Formcraft match: source and target elements, their category, type, instance parameters and view overrides (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_match_apply",
+      "description": "Formcraft match: one transaction to copy type, parameters and view graphic overrides to same-category elements",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_params",
+      "description": "Formcraft parameters: project parameter bindings and parameter values (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_params_apply",
+      "description": "Formcraft parameters: one transaction to bind kit shared parameters and set parameter values. The kit file is not saved.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_pointcloud_read",
+      "description": "Formcraft point cloud against model: element meshes in metres (shared or internal) and the linked point clouds (read-only).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_sun",
+      "description": "Formcraft sun: site location, 3D views and existing sun studies (read-only).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_sun_apply",
+      "description": "Formcraft sun: one transaction to make shadow study 3D views with sun settings. Never changes the site location.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_avf",
+      "description": "Formcraft analysis display: graphical views, their analysis results and the analysis display styles (read-only).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_avf_apply",
+      "description": "Formcraft analysis display: one transaction for the display style and the view setting, then transient AVF point results, or clear them.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_survey",
+      "description": "Formcraft survey: toposolid types, levels, existing toposolids and the internal-to-shared matrix (read-only).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_survey_apply",
+      "description": "Formcraft survey: one transaction to create a toposolid from survey points (internal millimetres from the server).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_area_check",
+      "description": "Formcraft: the facts for a planning check (GFA by level, plot area, footprint, property lines, Parking elements); read only, the server judges them against a planning-values file",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_cloud_facts",
+      "description": "Formcraft cloud: Autodesk Docs model facts for one open document (read-only, nothing opened, CollaborationCache never read)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_cloud_path",
+      "description": "Formcraft cloud: region and GUIDs to a cloud model path (read-only, nothing opened)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_cloud_save_as",
+      "description": "Formcraft cloud: Document.SaveAsCloudModel after the server's dry run and a named approver. Never syncs or publishes.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
     }
   ]
 }
