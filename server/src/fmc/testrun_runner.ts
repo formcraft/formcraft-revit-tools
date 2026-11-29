@@ -36,6 +36,13 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.resolve(HERE, "..", "..");
 const CLI = path.join(HERE, "cli.js");
 
+/** Env for a CLI child (node build/fmc/cli.js): copy the parent, set FMC_TESTRUN, drop FMC_CALLER so a pane-started run is not treated as a person. */
+export function cliChildEnv(run: string, parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...parent, FMC_TESTRUN: run };
+  delete env.FMC_CALLER;
+  return env;
+}
+
 // ---------------------------------------------------------------- settings and files
 
 export interface TestrunConfig {
@@ -626,7 +633,7 @@ export async function runForeground(opts: RunOptions): Promise<RunOutcome> {
     add: (f: Omit<Finding, "run" | "scenario" | "at" | "tries">) => void): Promise<Reply> {
     const since = new Date().toISOString();
     const input = withRevit ? { ...args, revit: String(revit.pid) } : args;
-    const child = spawn(process.execPath, [CLI, tool], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: { ...process.env, FMC_TESTRUN: s.run } });
+    const child = spawn(process.execPath, [CLI, tool], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: cliChildEnv(s.run) });
     let out = "", err = "";
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { err = (err + d).slice(-4000); });
