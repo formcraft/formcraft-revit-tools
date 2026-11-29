@@ -9,6 +9,15 @@
     "note": "CI runs on the pilot PC; every merge is staged for the updater"
   },
   {
+    "id": "FE-01",
+    "area": "App",
+    "group": "Family editor",
+    "feature": "Family templates (fmc_fam_template)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_fam_template, server/src/fmc/famtools.ts, docs/tools/fmc_fam_template.md",
+    "note": "list and audit (read-only) .rft files in template_roots and family_template_dir, kit templates assumed named FMC_*. create opens a new family from the template and applies set_category, skeleton (Width/Depth/Height planes) and kit shared parameters by name from the dictionary. Overlaps F47 (744769d, not merged); fmc_template keeps .rte. Thin wrapper over fmc_doc sessions (open, apply, save): dry run by default (no session: planned ops only), saves only into family_staging_root, an existing .rfa only with overwrite: true and archived to _Archive first (archivePlan plus .build.json). Branch feat/family-editor-tools; not merged."
+  },
+  {
     "id": "F02",
     "area": "App",
     "group": "Core",
@@ -16,6 +25,15 @@
     "status": "Tested in Revit",
     "ref": "U01",
     "note": "All kit styles; theme follows Revit"
+  },
+  {
+    "id": "FE-02",
+    "area": "App",
+    "group": "Family editor",
+    "feature": "Family forms incl. swept blend and loft (fmc_fam_form)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_fam_form, server/src/fmc/famtools.ts, docs/tools/fmc_fam_form.md, commandset/Services/Fmc/FmcDocFam.cs",
+    "note": "Passes extrusion, void_extrusion, sweep, void_sweep, revolution, blend and array to fmc_doc; new fmc_doc ops swept_blend and void_swept_blend (NewSweptBlend, straight path); loft drawn as one blend per pair of sections. Not built: edit_profile, edit_path, set_depth, align_to_plane, cut/uncut, array_radial, delete, void loft. Thin wrapper over fmc_doc sessions (open, apply, save): dry run by default (no session: planned ops only), saves only into family_staging_root, an existing .rfa only with overwrite: true and archived to _Archive first (archivePlan plus .build.json). Branch feat/family-editor-tools; not merged."
   },
   {
     "id": "F03",
@@ -27,6 +45,15 @@
     "note": "Header, search, tabs, banner, footer"
   },
   {
+    "id": "FE-03",
+    "area": "App",
+    "group": "Family editor",
+    "feature": "Family 2D: masking and filled regions (fmc_fam_2d)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_fam_2d, server/src/fmc/famtools.ts, docs/tools/fmc_fam_2d.md, commandset/Services/Fmc/FmcDocFam.cs",
+    "note": "New fmc_doc ops filled_region (FilledRegion.Create, type by name), masking_region (CreateMaskingRegion, Revit 2024+), detail_lines (NewDetailCurveArray, line style); symbolic_lines passed through. builder16: new fmc_doc ops model_lines (NewModelCurve on a sketch plane, subcategory) and model_text (NewModelText), both with FamilyElementVisibility (coarse/medium/fine, plan_rcp/front_back/left_right); add_subcategory passed through for FAM-044 line subcategories; visibility flags on regions and detail lines refused (no API for view-specific elements). Thin wrapper over fmc_doc sessions (open, apply, save): dry run by default (no session: planned ops only), saves only into family_staging_root, an existing .rfa only with overwrite: true and archived to _Archive first (archivePlan plus .build.json). Branch feat/family-editor-tools; not merged."
+  },
+  {
     "id": "F04",
     "area": "App",
     "group": "Core",
@@ -36,6 +63,15 @@
     "note": "sections.json, parts switches"
   },
   {
+    "id": "FE-04",
+    "area": "App",
+    "group": "Family editor",
+    "feature": "Lighting family light source (fmc_fam_light)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_fam_light, server/src/fmc/famtools.ts, docs/tools/fmc_fam_light.md, commandset/Services/Fmc/FmcDocFam.cs, docs/handoff/kisic_gap_scripts/revit/16_family_light_source.cs",
+    "note": "New fmc_doc op light_source, ported from the hand script: Light Source on, family types made again when light types are missing, shape, distribution, lumens (all or by type), kelvin, spot beam/field, source height; only differences changed. LightFamily API members checked against the R25 reference assembly (builder16: CustomInitialColor.Temperature, not TemperatureValue; kelvin 1800 to 20000; spot defaults 60/90 written into the plan); not yet run in Revit. Thin wrapper over fmc_doc sessions (open, apply, save): dry run by default (no session: planned ops only), saves only into family_staging_root, an existing .rfa only with overwrite: true and archived to _Archive first (archivePlan plus .build.json). Branch feat/family-editor-tools; not merged."
+  },
+  {
     "id": "F05",
     "area": "App",
     "group": "Core",
@@ -43,6 +79,15 @@
     "status": "Built, Revit check due",
     "ref": "U04",
     "note": "F-012 fixed, retest due"
+  },
+  {
+    "id": "FE-05",
+    "area": "App",
+    "group": "Family editor",
+    "feature": "Tag, annotation, title block and detail component families (fmc_fam_annotation)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_fam_annotation, server/src/fmc/famtools.ts, docs/tools/fmc_fam_annotation.md, commandset/Services/Fmc/FmcDocFam.cs",
+    "note": "Sets the category (tag category, Generic Annotations, Title Blocks, Detail Items), checks label parameters against the kit dictionary (added as shared parameters for annotation and title block, listed for tags), draws detail_lines, filled/masking regions and text_note (new fmc_doc op). Returns a label_plan: label placement stays a person step. builder16: keynote_tag kind (Keynote Tags; labels Key Value/Keynote Text/Keynote Number only) and repeating_detail for detail components (returns repeat_plan, the project Repeating Detail type values; never set in a project). Thin wrapper over fmc_doc sessions (open, apply, save): dry run by default (no session: planned ops only), saves only into family_staging_root, an existing .rfa only with overwrite: true and archived to _Archive first (archivePlan plus .build.json). Branch feat/family-editor-tools; not merged."
   },
   {
     "id": "F06",
@@ -144,6 +189,15 @@
     "note": "Folder tree, models from the kit templates"
   },
   {
+    "id": "GAP-16",
+    "area": "Engine",
+    "group": "Structure",
+    "feature": "BS 8666 bar bending schedule with cover and spacing checks",
+    "status": "Built, Revit check due",
+    "ref": "fmc_rebar_schedule, docs/tools/fmc_rebar_schedule.md",
+    "note": "Read-only. No dry run and no transaction. Reads Rebar sets: mark, bar type, diameter, quantity, Revit bar length, shape name and A to F/R, layout and spacing, host cover settings and bar centre lines. The server builds the BS 8666 schedule (member, bar mark, type and size, number, length of each bar from the BS 8666:2020 shape-code formula or Revit's length, rounded up to 25 mm, shape code, A to E/R, mass from Table 1 unit masses) and checks cover against the host settings and min_cover_mm (call, else rebar.min_cover_mm), clear spacing against max(bar, aggregate + 5, 20) with aggregate_mm (call, else rebar.max_aggregate_mm, else a provisional 20 mm that cannot PASS), and bar marks used for different bars. Failures carry element ids. JSON and CSV under %LOCALAPPDATA%\\Formcraft\\rebar. Needs a Revit check."
+  },
+  {
     "id": "F17",
     "area": "App",
     "group": "Setup",
@@ -205,6 +259,15 @@
     "status": "Built, Revit check due",
     "ref": "LD1-LD4, #100, #104",
     "note": "SLD, risers, schematics, controls. LD5 (sheets from the Sheet Register, Gate D in QA, the pane's Generate button) is step E2 of docs/PLAN_ENGINEERING_SERVICES.md (F78)"
+  },
+  {
+    "id": "GAP-23",
+    "area": "Engine",
+    "group": "Energy",
+    "feature": "Energy analytical model report, gbXML export and check, and the envelope U-value, UA and WWR check",
+    "status": "Built, Revit check due",
+    "ref": "fmc_energy (modes envelope, analytical, export, check), fmc_energy_export, docs/tools/fmc_energy.md",
+    "note": "envelope: read-only U per type, UA and WWR checks (unchanged). analytical: read-only EnergyDataSettings (by property name), location and base points, whether the main EnergyAnalysisDetailModel exists with its spaces, zones, surfaces and openings, rooms and spaces not placed, unbounded or without a level, surfaces with no adjacent space, and Revit warnings; never creates the model. export: fmc_energy_export (WRITE_COMMANDS: live-model lock, batch lease) writes <model>_gbXML_<yyyyMMdd-HHmm>.xml or a sanitised name ONLY in the open .rvt's folder, refuses unsaved, cloud, non-.rvt, outside-folder, guard-refused and existing files, dry_run defaults true, never saves or syncs; if Revit needs a transaction the export runs in a TransactionGroup that is rolled back. check: offline gbXML counts (Campus, Building, Space, Surface, Opening) and findings (no AdjacentSpaceId, missing space refs, zero areas, missing or undefined constructions) for a file inside the project folder. Needs a Revit check."
   },
   {
     "id": "F24",
@@ -414,15 +477,6 @@
     "note": "Trims follow Width/Height on path_planes, profile paths relative to the kit, Gate A checks that solids follow each size; Revit test next"
   },
   {
-    "id": "F64",
-    "area": "Engine",
-    "group": "Families",
-    "feature": "Recipe ops: arrays, parametric symbols, template clean-up, nested hardware",
-    "status": "Built, Revit check due",
-    "ref": "PR #142, F-026",
-    "note": "From the Ogala field review; LinearArray and symbol locks to confirm in Revit Unattended run TR-20261019-1528 (19 Oct): the QS03 sample batch built and gated in Revit again (scenario 03)."
-  },
-  {
     "id": "F47",
     "area": "Engine",
     "group": "Families",
@@ -576,6 +630,15 @@
     "note": "Instructions, fmc_context tool, kit resources and prompts; any MCP app"
   },
   {
+    "id": "F64",
+    "area": "Engine",
+    "group": "Families",
+    "feature": "Recipe ops: arrays, parametric symbols, template clean-up, nested hardware",
+    "status": "Built, Revit check due",
+    "ref": "PR #142, F-026",
+    "note": "From the Ogala field review; LinearArray and symbol locks to confirm in Revit Unattended run TR-20261019-1528 (19 Oct): the QS03 sample batch built and gated in Revit again (scenario 03)."
+  },
+  {
     "id": "F65",
     "area": "Engine",
     "group": "Bridge",
@@ -706,9 +769,9 @@
     "area": "App",
     "group": "Engineer",
     "feature": "Electrical enrich and sizing in the plugin (E3)",
-    "status": "Planned",
+    "status": "Partly built",
     "ref": "docs/PLAN_ENGINEERING_SERVICES.md",
-    "note": "FormCraft Electrical 0.1's enrich and feeder sizing folded into the one plugin through kit parameters; drafts only, the engineer signs. Waits on the kit adding the 16 parameters (kit change request)"
+    "note": "Built in the server only (not Revit checked, no C#): fmc_electrical, read-only and draft-only. kit_request drafts the 16 FMC_E_* parameters as a kit change request with every value assumed (names are assumed until the kit adopts or renames them); enrich turns device facts into load values and a CSV for fmc_params fill; size drafts a breaker, cable and voltage drop per circuit from the engineer's own inputs (demand factor, derating, cable table, limit), and any missing input is TBC, never a default. Parameters not in the kit file are never written. The engineer's name stays empty. Still waits on the kit adding the 16 parameters; writing into the model stays with fmc_params."
   },
   {
     "id": "F80",
@@ -1123,5 +1186,123 @@
     "status": "Built, Revit check due",
     "ref": "fmc_file open_local, fmc_file close_local, fmc_open_local, fmc_close_local, fmc_close_local_apply, docs/tools/fmc_file.md",
     "note": "open_local opens a person's existing workshared local as the active document with UIApplication.OpenAndActivateDocument (activate=false uses OpenDocumentFile). worksets are all, last_viewed, none or a list of names. DoNotDetach; it never creates a new local, never synchronises, and refuses a central (FMC-FILE-CENTRAL-REFUSED), a missing file, a cloud, protected or live path, and worksets on a file that is not workshared. An already open local is only activated. close_local never syncs or relinquishes; it activates another open project first when the target is active, refuses the only open document (FMC-FILE-ONLY-DOC) and unsaved changes without confirm. save=true is a write (fmc_close_local_apply, in WRITE_COMMANDS: batch_lease, live-model lock, AI gate) and is refused for HEBERT HOSTELS, a protected original, a verification copy or a document never saved. dry_run defaults true. Opening a model in Revit stays a person's choice: the Revit check runs after install, dry run only."
+  },
+  {
+    "id": "F126",
+    "area": "Engine",
+    "group": "Manage",
+    "feature": "Central model health (fmc_central_health)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_central_health, docs/tools/fmc_central_health.md",
+    "note": "Read-and-plan only. Reports the central file size and growth over time (history file, record needs dry_run false), the backup folder (state, count, size), stale local copies, and borrowed worksets by owner, then plans a scheduled audit and compact. Every plan line is needs_person true: the tool never audits, compacts, syncs, relinquishes or deletes a backup, and reads file size and date only. Offline tests only so far; needs a Revit check on a staging central."
+  },
+  {
+    "id": "F127",
+    "area": "Engine",
+    "group": "Manage",
+    "feature": "Workshare owners (fmc_workshare_owners)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_workshare_owners, fmc_workshare_facts, fmc_elem_currency, docs/tools/fmc_workshare_owners.md",
+    "note": "Read-only. Shows who owns each workset, and for named element ids whether you can edit them (checked out by another user, not current with central, workset owned by someone else, or free to borrow), and which planned operations someone else's ownership would block, with what a person should do. Sends only fmc_workshare_facts and fmc_elem_currency. Never relinquishes, syncs, saves or checks out, and never grants an editing request. Gaps: elements are checked one id at a time (no model-wide list of borrowed elements), the element workset must be passed in, and Revit 2025 cannot list editing requests. No add-in change. Offline tests only so far; needs a Revit check on a staging model with two users."
+  },
+  {
+    "id": "F132",
+    "area": "Engine",
+    "group": "Survey",
+    "feature": "Point cloud against model (fmc_pointcloud)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_pointcloud, fmc_pointcloud_read, docs/POINTCLOUD.md",
+    "note": "L011-F25 / plan item 61. Reads E57 (cartesian or spherical, Float/Integer/ScaledInteger, pose applied) and LAS 1.0-1.4 with a built-in reader, no new dependency; LAZ is detected and refused (decompress to LAS first). fmc_pointcloud_read (no transaction) gives element meshes in metres in shared or internal coordinates. Optional offset, then ICP (yaw + translation by default) rejected beyond max_shift_m / max_rotation_deg. Per element: points, signed mean, p95, max, mean shift and WITHIN / OFF / NO-COVERAGE. dry_run defaults true and writes nothing; dry_run false writes a CSV and JSON in an allowed folder, never overwriting. Kit 03_Master_Data/FMC_PointCloud.json; the sample is PROVISIONAL. Needs a Revit check."
+  },
+  {
+    "id": "F133",
+    "area": "App",
+    "group": "Core",
+    "feature": "Change record and sync feed (F19, NBRB/DITACO)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_change_feed, fmc_change_feed_read, docs/tools/fmc_change_feed.md",
+    "note": "Read-only timeline of what changed, who and when: the hub call ledger (who started each call: ai, pane, job, schedule, cli), hook runs, batches' created elements, the sync log and managed save/sync clocks, and Revit's own record from fmc_change_feed_read plus a lasting JSONL log under %APPDATA%/Formcraft/ledger/model-changes (hooked at plugin startup and document open, with key-parameter before/after values; Check › Changes shows the timeline). Times are labeled with their time zone. Logging defaults on (`change_feed_logging`) and keeps 12 months of JSONL (`change_feed_retention_months`), set from the kit or %APPDATA%/Formcraft/config.json, not fmc_guard.json; A-0001 and HEBERT HOSTELS omit before/after values. Counts are never per person. fmc_changes flags on request. Never syncs, saves, reloads latest, relinquishes, checks out, opens or closes a model, and starts no transaction (decision 5, rule 6); tests scan the sources for those calls and fmc_change_feed_read is a policy read. Counts never per person."
+  },
+  {
+    "id": "F134",
+    "area": "Engine",
+    "group": "Families",
+    "feature": "Generate and bind a door or window for the legend schedule (fmc_generate_bind)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_generate_bind, docs/tools/fmc_generate_bind.md, server/src/fmc/generatebind.ts, server/src/fmc/sinkoparams.ts, server/src/fmc/familyapproval.ts, server/src/fmc/familyapproval_pane.ts, server/src/fmc/forbidden.ts",
+    "note": "One call makes a door or window family (Metric Door.rft or Metric Window.rft): frame and leaf or glass locked to labelled planes, front and back legend geometry (plane-locked opening lines on Legend Front and Legend Back, the back dashed), and the eleven Sinko-style kit shared parameters bound as type parameters with GUIDs from the kit file, the area columns as formulas. It returns the legend-schedule rows and the fmc_legend placement for Elevation: Front and Elevation: Back (fmc_legend place takes view front or back). dry_run defaults true and writes nothing; a build needs confirm and the dry run's plan_id and runs the fmc_recipe build pipeline into staging with Gate A. Never loads into a project. The eleven names are defined in sinkoparams.ts until the owner confirms them. Needs a Revit check. F134 (renumbered from the local F126; FINAL APPROVED 2026-11-28 12:10 EAT): a first build (nothing staged under the name) needs only the dry run, confirm and plan_id; plan_id also covers the target, staging root, kit file, tool version and overwrite. Replacing a staged family is an overwrite, in fmc_recipe build and batch too (RC-3): overwrite true and a single-use family_overwrite approval bound to the path, the staged file's sha256 and the plan, 30 minutes (waiting_for_approval; a person approves in the pane, or testing mode with auto_approve issues it; auto_approve elsewhere does nothing), then the .rfa, backups, .recipe.json and .gate.json are copied to _Archive and verified, the approval used, then the build. A failed archive builds nothing and leaves the approval unused. protected_roots refuses only the named originals folders; the forbidden-project floor is A-0001 and HEBERT HOSTELS as whole words (A-00012 is not blocked). The eleven are provisional (owner not signed off). Offline tests FG-T01-T21 in familyapproval.test.ts."
+  },
+  {
+    "id": "F135",
+    "area": "Engine",
+    "group": "Families",
+    "feature": "Plane-locked polygon outlines and revolution profiles (G011)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_doc / fmc_recipe extrusion outline_planes, revolution profile_planes and axis_planes; server/src/fmc/ops.ts planeLoopProblems; commandset/Services/Fmc/FmcDocPlaneLoop.cs, FmcPlaneLoopMath.cs; tests/planeloop",
+    "note": "L001 build plan 43 (L003-F368, L001-F20): an extrusion or void outline can be a closed loop of plane crossings (outline_planes) with each edge locked to its plane, so L, U and T shapes flex like rect; a revolution profile can be a loop of plane crossings (profile_planes) and its axis can follow two planes (axis_planes), so curved detail follows the type instead of being fixed at the first size. Sweep path_planes, the array op and extrusion start/end planes were already there. The server checks the loop (three corners or more, neighbours share exactly one plane, no two edges on one plane); the add-in builds the loop from the planes' crossings and fails the op when a lock can't be made. Needs a Revit check of the locks."
+  },
+  {
+    "id": "F136",
+    "area": "Engine",
+    "group": "Families",
+    "feature": "Recipe language ops set_line_weight, envelope, visibility_tier (N064: the generator recipe builds again)",
+    "status": "Built, Revit check due",
+    "ref": "server/src/fmc/recipelang.ts, commandset/Services/Fmc/FmcDocLanguage.cs, tests/recipes/healthcare/generator",
+    "note": "L001 N064 (L003-F509 'generator recipe broken'): the 6 Nov repaired FMC_E_EQ_Generator_Diesel_Standby recipe used three recipe-language ops this server refused (Invalid discriminator value). Ported from the formcraft plugin: set_line_weight (pens of a subcategory, FAM-044 judged on the last one), envelope (the Coarse box between four planes) and visibility_tier (Coarse/Medium/Fine for many solids). The products recipe added one kit material twice and fmc_parts.py now adds each kit material once. flex_test and type_catalogue are not ported."
+  },
+  {
+    "id": "F137",
+    "area": "Engine",
+    "group": "Families",
+    "feature": "Release package: a staged family prepared and validated for release (fmc_release_package)",
+    "status": "Built",
+    "ref": "fmc_release_package, docs/tools/fmc_release_package.md, server/src/fmc/releasepack.ts",
+    "note": "Takes a generated family from staging to a release-ready package under <staging>\\_ReleasePackages\\<Role>\\<family>__<sha12>: checks name, staged file, Gate A (Pass, this family, not stale), recipe (checks clean), build record, size and the package place, then copies the family, recipe, gate and build files with a manifest.json of hashes and checks. dry_run defaults true; a real run needs confirm and the plan_id. It never publishes, never moves the staged file and never writes to the library, a library root, Revit add-ins or a project: release stays the Family Librarian's act in the pane."
+  },
+  {
+    "id": "F160",
+    "area": "Engine",
+    "group": "Parameters",
+    "feature": "Match type, parameters and overrides (fmc_match)",
+    "status": "Built, Revit check due",
+    "ref": "GAP-10, fmc_match, fmc_match_apply, docs/tools/fmc_match.md",
+    "note": "Canonical id: GAP-10 (whole-plugin gap analysis, canvas 55c7b2a5). The features.json id F160 is provisional and will be renumbered at merge; the schema here requires an F-number. Copies the type, instance parameters and one view's graphic overrides from a source element to same-category targets (200 at most), like pyRevit Match. dry_run defaults true and returns a per-target diff and plan_hash; apply needs that plan_hash and batch_lease, plans again and refuses FMC-MATCH-PLAN-CHANGED. fmc_match_apply is in WRITE_COMMANDS: one transaction, any failure rolls back; HEBERT HOSTELS, central, protected and family documents and another user's elements are refused. Mark, level, host, phase, workset and type parameters are never copied. Needs a Revit check after install."
+  },
+  {
+    "id": "F161",
+    "area": "Engine",
+    "group": "Parameters",
+    "feature": "Project parameter manager (fmc_params)",
+    "status": "Built, Revit check due",
+    "ref": "GAP-11, fmc_params, fmc_params_apply, docs/tools/fmc_params.md",
+    "note": "Canonical id: GAP-11 (whole-plugin gap analysis, canvas 55c7b2a5). The features.json id F161 is provisional and will be renumbered at merge; the schema here requires an F-number. Co-owned with Kit Loader on the kit shared-parameter GUID rule: bind uses only the GUID read from the kit file, never creates a GUID or a new ExternalDefinition, and refuses when a project parameter of that name has a different GUID. audit compares project bindings with the kit file (UTF-8 or UTF-16); bind binds kit shared parameters to categories (categories only grow, the kit file is never edited); copy moves a value from one parameter to another; fill_csv fills values from a CSV by element id. Writes are dry run first with a preview and plan_hash; apply needs plan_hash and batch_lease and is one transaction. fmc_params_apply is in WRITE_COMMANDS. Needs a Revit check after install."
+  },
+  {
+    "id": "F170",
+    "area": "Engine",
+    "group": "Handover",
+    "feature": "COBie-style asset register for handover (fmc_assets)",
+    "status": "Built, Revit check due",
+    "ref": "GAP-20, fmc_assets, fmc_assets_read, docs/ASSETS.md",
+    "note": "Canonical id: GAP-20 (whole-plugin gap analysis). The features.json id F170 is provisional and will be renumbered at merge; the schema here requires an F-number. Asset register for handover, COBie style, read-only, export to 03_Published. Tool fmc_assets; C# read command fmc_assets_read (no transaction, saves nothing, syncs nothing; READ_VIA_SEND_COMMAND). Five sheets with COBie 2.4 names (Facility, Space, Type, Component, System), not a certified COBie deliverable. Returns rows or CSV inline; no file is written. Status is PROVISIONAL, GAPS or READY; can_pass is always false. Family documents are refused. Kit 03_Master_Data/FMC_Assets.json; without it the built-in sample is PROVISIONAL. Needs a Revit check."
+  },
+  {
+    "id": "F171",
+    "area": "Engine",
+    "group": "Coordinate",
+    "feature": "Stair, ramp and handrail compliance check",
+    "status": "Built, Revit check due",
+    "ref": "fmc_stairs_check, docs/tools/fmc_stairs_check.md",
+    "note": "Read-only. No dry run and no transaction, including no rollback. Reads stairs (runs, landings, associated railings), ramps and railings in the host and loaded links and compares them with the standards bank: stairs.riser_max, stairs.going_min, stairs.width_min, stairs.risers_per_flight_max, stairs.landing_depth, stairs.handrail_height, guards.stair_and_landing, accessibility.ramp_gradient_max, accessibility.ramp, and with accessible=true accessibility.stair and accessibility.handrail. Every element gets a result row. Every check is pass, fail, not_applicable (with the reason) or provisional (the number or the measurement cannot be confirmed, so it cannot PASS), with measured, required, the bank key and the clause. 2R+G (550 to 700 mm) and the minimum handrail count are PROVISIONAL defaults, labelled, because the bank has no key for them; they need the owner's confirmation. Headroom is not measured here (use fmc_headroom). Ramp gradient is the Maximum Incline (1/x); ramp rise is approximate; a sketched ramp has no width in Revit. JSON under %LOCALAPPDATA%\\Formcraft\\stairs_check. No pictures. Needs a Revit check."
+  },
+  {
+    "id": "F185",
+    "gap": "GAP-03",
+    "area": "Model",
+    "group": "Core",
+    "feature": "GAP-03: renumber doors, windows, rooms, sheets, views and grids by rule (fmc_numbering)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_numbering, fmc_numbering_apply, docs/NUMBERING.md",
+    "note": "Doors and windows renumber Mark, rooms Room Number, sheets Sheet Number, views the Detail Number of each viewport (restarts on every sheet), grids Grid Name (vertical numeric, horizontal alphabetic). One row per element: old, new, rename, unchanged, skipped with a reason, or error. dry_run defaults true. Any duplicate resulting number is an error on every item that carries it and nothing is written. Order: plan position, current, by room (doors and windows follow the room they open into), by level (blocks of 100) or by path (plan polyline). The dry run carries a diff of every rename. At most 50 renames per write: a bigger plan is written in numbered batches, and a batch that alone would leave a duplicate is refused. A write is fmc_numbering_apply: one transaction per batch, all or nothing, old values re-checked (a stale plan rolls back), temporary names so swaps never collide, batch_lease and references, never saves or syncs, refused on a central model and HEBERT HOSTELS. The kit has no numbering table: prefixes D, W, A and the widths are labelled defaults that need confirmation (a kit change request). Offline tests only so far; needs a Revit check on a _Staging copy."
   }
 ]
