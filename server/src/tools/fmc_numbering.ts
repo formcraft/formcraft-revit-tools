@@ -54,7 +54,7 @@ export const FMC_NUMBERING_SHAPE = {
     Sheets: rule.optional(), Views: rule.optional(), Grids: rule.optional(),
   }).optional(),
   levels: z.array(z.string()).optional(),
-  path: z.array(z.tuple([z.number(), z.number()])).optional().describe("Plan points [x, y] in mm for order by_path."),
+  path: z.array(z.array(z.number()).length(2)).optional().describe("Plan points [x, y] in mm for order by_path."),
   batch: z.number().int().min(1).optional().default(1).describe("Which batch of " + MAX_OPS_PER_BATCH + " renames a write applies. Start at 1."),
   dry_run: z.boolean().optional().default(true),
   batch_lease: z.string().optional().default(""),
