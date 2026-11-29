@@ -22,7 +22,8 @@ test("JAIL lint: every tool path argument is routed through the jail or listed i
   assert.deepEqual(r.unrouted, [], `Route these through jailArgs/checkArg (fmc/jailctx.ts): ${r.unrouted.join(", ")}`);
   assert.deepEqual(r.staleBaseline, [], `Now routed: take them out of jail_lint_baseline.json: ${r.staleBaseline.join(", ")}`);
   assert.ok(r.routedCount >= 10, `expected the core tools to be routed (got ${r.routedCount})`);
-  assert.ok(baseline.length <= 92, "the baseline only shrinks");
+  // 92 → 129 (29 Nov, PB-25): 37 args added on Emlyn's instruction, each with its reason in pb25_added_2026_11_29. From here it only shrinks again.
+  assert.ok(baseline.length <= 129, "the baseline only shrinks");
 });
 
 test("JAIL lint: the four known tools (91-95) are routed", () => {
