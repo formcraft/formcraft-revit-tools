@@ -4,6 +4,7 @@
  * missing files (unless mustExist:false) and junctions or links that leave it.
  */
 import fs from "node:fs";
+import path from "node:path";
 import { pathOf } from "../dynamo.js";
 import { projectFolderOf } from "../aiuse.js";
 import { isInside } from "../policy.js";
@@ -14,8 +15,11 @@ export type JailResult = { ok: true; real: string } | { ok: false; code: "FMC-GR
 /** The project folder above 01_WIP of the target document, or "" when the model is not in a project's 01_WIP. */
 export function projectRootOf(docPath: string): string {
   if (!docPath.trim()) return "";
-  const p = pathOf(docPath);
-  if (p === pathOf("C:\\")) return projectFolderOf(docPath);
+  // PB-25: Windows or POSIX by the path's own form (pathOf's rule), not by the host: on a Windows host pathOf gives the native
+  // path for a POSIX path, which turned /p/Proj into \p\Proj.
+  const windows = /^[A-Za-z]:[\\/]|^\\\\/.test(docPath) || (docPath.includes("\\") && !docPath.includes("/"));
+  if (windows) return projectFolderOf(docPath);
+  const p = path.posix;
   // POSIX (tests): the same rule on "/" separators.
   const segs = p.normalize(docPath).split("/");
   const i = segs.findIndex((s) => s.toUpperCase() === "01_WIP");
