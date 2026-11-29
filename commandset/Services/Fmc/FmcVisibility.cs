@@ -384,7 +384,7 @@ namespace RevitMCPCommandSet.Services.Fmc
             var ev = new JObject { ["workset"] = ws.Name, ["view_setting"] = vis.ToString(), ["visible_by_default"] = ws.IsVisibleByDefault, ["open"] = ws.IsOpen };
             if (vis == WorksetVisibility.Hidden)
                 Add(c, "workset", "hides", $"The workset \"{ws.Name}\" is set to Hidden in this view.", ev, $"Set the workset \"{ws.Name}\" to Visible in Visibility/Graphics > Worksets.");
-            else if (vis == WorksetVisibility.UseGlobalSettings && !ws.IsVisibleByDefault)
+            else if (vis == WorksetVisibility.UseGlobalSetting && !ws.IsVisibleByDefault)
                 Add(c, "workset", "hides", $"This view uses the global workset settings and the workset \"{ws.Name}\" is not visible by default.", ev, $"Set \"{ws.Name}\" to Visible in this view's Worksets tab, or tick 'Visible in all views' for it in the Worksets dialog.");
             else Pass(c, "workset");
         }
@@ -602,7 +602,7 @@ namespace RevitMCPCommandSet.Services.Fmc
             {
                 Workset ws = c.Host.GetWorksetTable().GetWorkset(link.WorksetId);
                 WorksetVisibility v = c.View.GetWorksetVisibility(link.WorksetId);
-                if (v == WorksetVisibility.Hidden || (v == WorksetVisibility.UseGlobalSettings && !ws.IsVisibleByDefault))
+                if (v == WorksetVisibility.Hidden || (v == WorksetVisibility.UseGlobalSetting && !ws.IsVisibleByDefault))
                 { problem = true; Add(c, "link", "hides", $"The link instance is on the workset \"{ws.Name}\", which is not visible in this view.", new JObject { ["workset"] = ws.Name, ["view_setting"] = v.ToString() }, $"Make the workset \"{ws.Name}\" visible in this view."); }
             }
             RevitLinkGraphicsSettings g = c.View.GetLinkOverrides(link.Id);
