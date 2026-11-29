@@ -1294,5 +1294,15 @@
     "status": "Built, Revit check due",
     "ref": "fmc_stairs_check, docs/tools/fmc_stairs_check.md",
     "note": "Read-only. No dry run and no transaction, including no rollback. Reads stairs (runs, landings, associated railings), ramps and railings in the host and loaded links and compares them with the standards bank: stairs.riser_max, stairs.going_min, stairs.width_min, stairs.risers_per_flight_max, stairs.landing_depth, stairs.handrail_height, guards.stair_and_landing, accessibility.ramp_gradient_max, accessibility.ramp, and with accessible=true accessibility.stair and accessibility.handrail. Every element gets a result row. Every check is pass, fail, not_applicable (with the reason) or provisional (the number or the measurement cannot be confirmed, so it cannot PASS), with measured, required, the bank key and the clause. 2R+G (550 to 700 mm) and the minimum handrail count are PROVISIONAL defaults, labelled, because the bank has no key for them; they need the owner's confirmation. Headroom is not measured here (use fmc_headroom). Ramp gradient is the Maximum Incline (1/x); ramp rise is approximate; a sketched ramp has no width in Revit. JSON under %LOCALAPPDATA%\\Formcraft\\stairs_check. No pictures. Needs a Revit check."
+  },
+  {
+    "id": "F185",
+    "gap": "GAP-03",
+    "area": "Model",
+    "group": "Core",
+    "feature": "GAP-03: renumber doors, windows, rooms, sheets, views and grids by rule (fmc_numbering)",
+    "status": "Built, Revit check due",
+    "ref": "fmc_numbering, fmc_numbering_apply, docs/NUMBERING.md",
+    "note": "Doors and windows renumber Mark, rooms Room Number, sheets Sheet Number, views the Detail Number of each viewport (restarts on every sheet), grids Grid Name (vertical numeric, horizontal alphabetic). One row per element: old, new, rename, unchanged, skipped with a reason, or error. dry_run defaults true. Any duplicate resulting number is an error on every item that carries it and nothing is written. Order: plan position, current, by room (doors and windows follow the room they open into), by level (blocks of 100) or by path (plan polyline). The dry run carries a diff of every rename. At most 50 renames per write: a bigger plan is written in numbered batches, and a batch that alone would leave a duplicate is refused. A write is fmc_numbering_apply: one transaction per batch, all or nothing, old values re-checked (a stale plan rolls back), temporary names so swaps never collide, batch_lease and references, never saves or syncs, refused on a central model and HEBERT HOSTELS. The kit has no numbering table: prefixes D, W, A and the widths are labelled defaults that need confirmation (a kit change request). Offline tests only so far; needs a Revit check on a _Staging copy."
   }
 ]

@@ -272,6 +272,8 @@ export const WRITE_COMMANDS = new Set<string>([
   // gbXML export beside the open .rvt (GAP-23): writes one new file and may open a transaction group that is always
   // rolled back. Never saves. The envelope, analytical and check reads stay on fmc_energy.
   "fmc_energy_export",
+  // Door, window, room, sheet, view and grid numbers by rule. One transaction, all or nothing. The read stays on fmc_numbering.
+  "fmc_numbering_apply",
 ]);
 
 /**
@@ -377,6 +379,8 @@ export const READ_VIA_SEND_COMMAND = new Set<string>([
   "fmc_mep_systems",
   // The pipe or duct types with their routing rules (read only), system types and levels for a route. No transaction.
   "fmc_mep_route",
+  // Doors, windows, rooms, sheets, viewports and grids with their current numbers. No transaction.
+  "fmc_numbering",
 ]);
 
 /**
