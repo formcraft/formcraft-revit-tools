@@ -67,7 +67,9 @@ namespace RevitMCPCommandSet.Services.Fmc
                     var categories = new JArray();
                     foreach (Category c in doc.Settings.Categories)
                     {
-                        if (c == null || c.CategoryType != CategoryType.Import) continue;
+                        // R25 has no CategoryType.Import: an import category is a non-built-in category that an ImportInstance uses or that is named after a CAD file.
+                        if (c == null || c.BuiltInCategory != BuiltInCategory.INVALID) continue;
+                        if (!usedCats.Contains(c.Id.Value) && !System.Text.RegularExpressions.Regex.IsMatch(c.Name ?? "", @"\.(dwg|dxf|dgn|sat|skp|3dm)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) continue;
                         categories.Add(new JObject { ["name"] = c.Name ?? "", ["subcategories"] = c.SubCategories?.Size ?? 0, ["used"] = usedCats.Contains(c.Id.Value) });
                     }
 
