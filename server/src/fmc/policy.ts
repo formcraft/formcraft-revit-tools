@@ -58,7 +58,7 @@ export interface GuardConfig {
   family_max_mb?: number;
   /**
    * Original / live model roots. Write, save, sync, reload and relinquish are refused for any document under these
-   * paths. A verification copy must sit outside them. Empty until the guard file names them (for example D:\Fomcraft).
+   * paths. A verification copy must sit outside them. Empty until the guard file names them: the named originals folders only, never a whole drive or kit root. An empty list matches nothing.
    */
   protected_roots: string[];
   /**
@@ -243,6 +243,26 @@ export const WRITE_COMMANDS = new Set<string>([
   "fmc_close_local_apply",
   // Close spare documents or purge unused elements. Status stays on fmc_memory.
   "fmc_memory_apply",
+  // GAP-18 fmc_print_sets: creates or replaces view and sheet sets from the register. One transaction; never deletes a set.
+  "fmc_print_sets_apply",
+  // fmc_extstore (GAP-19): FMC_ExtStore records stamped on elements, one transaction, under a batch lease. Reads stay on fmc_extstore_read.
+  "fmc_extstore_write",
+  // fmc_schedule_data (GAP-06): edited marks, comments and key-schedule values, one transaction. Reads stay on fmc_schedule_data_read.
+  "fmc_schedule_data_apply",
+  // fmc_wipe (GAP-02): deletes model clutter in one transaction under a batch lease
+  "fmc_wipe_apply",
+  // Copy type, instance parameters and view overrides between same-category elements. One transaction. Reads stay on fmc_match.
+  "fmc_match_apply",
+  // Bind kit shared parameters, copy values between parameters, fill values from a CSV. One transaction. Reads stay on fmc_params.
+  "fmc_params_apply",
+  // Sun and shadow study views: 3D views with sun settings. One transaction. Never changes the site location.
+  "fmc_sun_apply",
+  // Analysis display: the display style and the view's style setting in one transaction, then transient AVF results.
+  "fmc_avf_apply",
+  // A toposolid from survey points. One transaction. The dry run is server-side and sends nothing to this command.
+  "fmc_survey_apply",
+  // Autodesk Docs: Document.SaveAsCloudModel after a dry run and a named approver. Never syncs or publishes.
+  "fmc_cloud_save_as",
 ]);
 
 /**
@@ -268,6 +288,10 @@ export const READ_VIA_SEND_COMMAND = new Set<string>([
   "fmc_joins",
   // True north, survey point, view orientation and grid angles. No transaction.
   "fmc_north",
+  // Areas, rooms, floors by level, footprint and property-line outlines, named areas and Parking elements, for fmc_area_check. No transaction, nothing created.
+  "fmc_area_check",
+  // MEP connectivity and system audit (Builder 19). No transaction.
+  "fmc_mep_audit",
   // Legend views and legend components. No transaction.
   "fmc_legend_views",
   // The open project a detail will be placed in. No copy.
@@ -276,6 +300,12 @@ export const READ_VIA_SEND_COMMAND = new Set<string>([
   "fmc_family_params",
   // Clear headroom. No transaction.
   "fmc_headroom",
+  // The source and target elements, their type, instance parameters and view overrides. No transaction.
+  "fmc_match",
+  // Project parameter bindings and parameter values on elements. No transaction.
+  "fmc_params",
+  // Stair, ramp and railing facts for the compliance check. No transaction.
+  "fmc_stairs_check",
   // Keynote tags, hosts and plan views. No transaction.
   "fmc_keynote_place",
   // Sheet outlines, view sizes and sheet parameters. No transaction.
@@ -293,8 +323,31 @@ export const READ_VIA_SEND_COMMAND = new Set<string>([
   "fmc_plumb_diagrams",
   // Floor plans on issued sheets, with linked doors and room tags. No transaction.
   "fmc_tags",
+  // Base point, grid and level names, views and instances for the grid, level, dimension and placement dry runs. No transaction.
+  "fmc_datum_read",
   // Sheets, title-block legend zone and an existing keynote legend. No transaction.
   "fmc_keynote_legend",
+  // GAP-18 fmc_print_sets: sheets and the view and sheet sets in the model. No transaction.
+  "fmc_print_sets_read",
+  // GAP-26 fmc_groups: types and instances (unused, nesting, text, mirrored facts). No transaction.
+  "fmc_groups_audit",
+  // COBie-style asset register: facility, spaces, types, components and systems. No transaction; nothing is written.
+  "fmc_assets_read",
+  // fmc_exports (GAP-04): exports files, the model is not changed (IFC export is rolled back)
+  "fmc_exports_run",
+  // Point cloud against model: element meshes in metres and linked point clouds. No transaction.
+  "fmc_pointcloud_read",
+  // Site location, 3D views and existing sun studies. No transaction.
+  "fmc_sun",
+  // Graphical views, their analysis results and the analysis display styles. No transaction.
+  "fmc_avf",
+  // Toposolid types, levels, existing toposolids and the internal-to-shared matrix. No transaction.
+  "fmc_survey",
+  // The change ledger: start and stop register a read-only updater and an event hook, never a model change. No transaction.
+  "fmc_watch",
+  // Autodesk Docs cloud model facts and GUIDs to a cloud path. No transaction, nothing opened, no file system access.
+  "fmc_cloud_facts",
+  "fmc_cloud_path",
 ]);
 
 /**
