@@ -263,6 +263,10 @@ export const WRITE_COMMANDS = new Set<string>([
   "fmc_survey_apply",
   // Autodesk Docs: Document.SaveAsCloudModel after a dry run and a named approver. Never syncs or publishes.
   "fmc_cloud_save_as",
+  // GAP-13: copy templates, filters, legends, revisions or sheets into the target. One transaction, target only.
+  "fmc_transfer_apply",
+  // View audit fixes: templates, controlled parameters, detail level, discipline, crop, scope box. One transaction; nothing deleted.
+  "fmc_view_audit_apply",
 ]);
 
 /**
@@ -348,6 +352,14 @@ export const READ_VIA_SEND_COMMAND = new Set<string>([
   // Autodesk Docs cloud model facts and GUIDs to a cloud path. No transaction, nothing opened, no file system access.
   "fmc_cloud_facts",
   "fmc_cloud_path",
+  // GAP-13: templates, filters, legends, revisions and sheets in two open documents. No transaction.
+  "fmc_transfer_read",
+  // GAP-14: imported and linked CAD, CAD in families, import line styles and raster images. No transaction; families closed unsaved.
+  "fmc_cad_audit",
+  // GAP-24: material volumes and areas by material, category and type. No transaction.
+  "fmc_carbon",
+  // Views, templates (non-controlled parameters), filters, sheets, view range, crop, scope box and link overrides. No transaction.
+  "fmc_view_audit_read",
 ]);
 
 /**
