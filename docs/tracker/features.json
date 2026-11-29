@@ -189,6 +189,15 @@
     "note": "Folder tree, models from the kit templates"
   },
   {
+    "id": "GAP-16",
+    "area": "Engine",
+    "group": "Structure",
+    "feature": "BS 8666 bar bending schedule with cover and spacing checks",
+    "status": "Built, Revit check due",
+    "ref": "fmc_rebar_schedule, docs/tools/fmc_rebar_schedule.md",
+    "note": "Read-only. No dry run and no transaction. Reads Rebar sets: mark, bar type, diameter, quantity, Revit bar length, shape name and A to F/R, layout and spacing, host cover settings and bar centre lines. The server builds the BS 8666 schedule (member, bar mark, type and size, number, length of each bar from the BS 8666:2020 shape-code formula or Revit's length, rounded up to 25 mm, shape code, A to E/R, mass from Table 1 unit masses) and checks cover against the host settings and min_cover_mm (call, else rebar.min_cover_mm), clear spacing against max(bar, aggregate + 5, 20) with aggregate_mm (call, else rebar.max_aggregate_mm, else a provisional 20 mm that cannot PASS), and bar marks used for different bars. Failures carry element ids. JSON and CSV under %LOCALAPPDATA%\\Formcraft\\rebar. Needs a Revit check."
+  },
+  {
     "id": "F17",
     "area": "App",
     "group": "Setup",
@@ -250,6 +259,15 @@
     "status": "Built, Revit check due",
     "ref": "LD1-LD4, #100, #104",
     "note": "SLD, risers, schematics, controls. LD5 (sheets from the Sheet Register, Gate D in QA, the pane's Generate button) is step E2 of docs/PLAN_ENGINEERING_SERVICES.md (F78)"
+  },
+  {
+    "id": "GAP-23",
+    "area": "Engine",
+    "group": "Energy",
+    "feature": "Energy analytical model report, gbXML export and check, and the envelope U-value, UA and WWR check",
+    "status": "Built, Revit check due",
+    "ref": "fmc_energy (modes envelope, analytical, export, check), fmc_energy_export, docs/tools/fmc_energy.md",
+    "note": "envelope: read-only U per type, UA and WWR checks (unchanged). analytical: read-only EnergyDataSettings (by property name), location and base points, whether the main EnergyAnalysisDetailModel exists with its spaces, zones, surfaces and openings, rooms and spaces not placed, unbounded or without a level, surfaces with no adjacent space, and Revit warnings; never creates the model. export: fmc_energy_export (WRITE_COMMANDS: live-model lock, batch lease) writes <model>_gbXML_<yyyyMMdd-HHmm>.xml or a sanitised name ONLY in the open .rvt's folder, refuses unsaved, cloud, non-.rvt, outside-folder, guard-refused and existing files, dry_run defaults true, never saves or syncs; if Revit needs a transaction the export runs in a TransactionGroup that is rolled back. check: offline gbXML counts (Campus, Building, Space, Surface, Opening) and findings (no AdjacentSpaceId, missing space refs, zero areas, missing or undefined constructions) for a file inside the project folder. Needs a Revit check."
   },
   {
     "id": "F24",
