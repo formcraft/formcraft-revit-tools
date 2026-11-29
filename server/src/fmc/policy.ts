@@ -369,6 +369,8 @@ export const READ_VIA_SEND_COMMAND = new Set<string>([
   "fmc_carbon",
   // Views, templates (non-controlled parameters), filters, sheets, view range, crop, scope box and link overrides. No transaction.
   "fmc_view_audit_read",
+  // F19 change record: the session journal, the document version and elements changed since one. No transaction, no save, no sync.
+  "fmc_change_feed_read",
 ]);
 
 /**
