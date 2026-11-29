@@ -23,7 +23,7 @@ namespace RevitMCPCommandSet.Services.Fmc
         public JObject Parameters { get; set; } = new JObject();
         public JObject Result { get; private set; } = new JObject();
         public string Error { get; private set; } = "";
-        public bool WaitForCompletion(int timeoutMilliseconds = 10000) { _done.Reset(); return _done.WaitOne(timeoutMilliseconds); }
+        public bool WaitForCompletion(int timeoutMilliseconds = 10000) { _done.Reset(); return FmcBusy.Wait(_done, timeoutMilliseconds); }
         public string GetName() => "Formcraft room build";
 
         private static double Ft(double mm) => mm / 304.8;
@@ -31,7 +31,11 @@ namespace RevitMCPCommandSet.Services.Fmc
         public void Execute(UIApplication app)
         {
             Result = new JObject(); Error = "";
-            try { Result = Build(app.ActiveUIDocument?.Document ?? throw new InvalidOperationException("Open the WIP model first")); }
+            try
+            {
+                using var target = FmcTarget.Resolve(app, Parameters, mayOpen: false);
+                Result = Build(target.Doc);
+            }
             catch (Exception e) { Error = e.Message; }
             finally { _done.Set(); }
         }
@@ -68,6 +72,13 @@ namespace RevitMCPCommandSet.Services.Fmc
                 }
                 var walls = new Dictionary<string, Wall>();
                 var into = new Dictionary<string, XYZ> { ["south"] = XYZ.BasisY, ["east"] = -XYZ.BasisX, ["north"] = -XYZ.BasisY, ["west"] = XYZ.BasisX };
+            // RM-6: a turned room's walls face into the room along the turned directions
+            double turn = (Parameters.Value<double?>("rotation_deg") ?? 0) * Math.PI / 180;
+            if (Math.Abs(turn) > 1e-9)
+            {
+                Transform rot = Transform.CreateRotation(XYZ.BasisZ, turn);
+                foreach (string side in into.Keys.ToList()) into[side] = rot.OfVector(into[side]);
+            }
                 Ceiling ceiling = null;
                 foreach (JObject o in ops.Where(x => x.Value<string>("op") == "wall"))
                 {
@@ -126,6 +137,12 @@ namespace RevitMCPCommandSet.Services.Fmc
                         if (!ok) notes.Add($"room {room.Number}: {kv.Name} not set");
                     }
                     Made(room, o);
+                }
+                // RM-4: strict (the default) rolls back a room with any failed element: no walls without the bed
+                if ((Parameters.Value<bool?>("strict") ?? true) && notes.Count > 0)
+                {
+                    t.RollBack();
+                    return new JObject { ["rolled_back"] = true, ["made"] = new JArray(), ["elements"] = new JArray(), ["removed"] = 0, ["loaded"] = new JArray(), ["notes"] = notes };
                 }
                 foreach (Element e in made) e.get_Parameter(BuiltInParameter.ALL_MODEL_INSTANCE_COMMENTS)?.Set("FMC:" + node);
                 t.Commit();

@@ -8,6 +8,8 @@ namespace revit_mcp_plugin.Core
     {
         public Result OnStartup(UIControlledApplication application)
         {
+            // Instance files from a Revit that exited without stopping its listener. This process has not listened yet.
+            try { InstanceRegistry.SweepDead(); } catch (Exception) { /* the folder is a convenience */ }
             // Formcraft: one pane and one ribbon tab. The Connect page (Claude service, health, probe, families, files,
             // activity, guard) is set up first; the Formcraft pane hosts it, with the Core and module panels.
             FormcraftBrowser.Register(application);
@@ -26,6 +28,14 @@ namespace revit_mcp_plugin.Core
                     ?? global::Formcraft.Shell.ViewModels.WelcomeViewModel.DefaultKitFolder);
             }
             catch (Exception) { /* the add-in works without it; Settings › Manage shows the switch either way */ }
+            // F19 / F133: the lasting change log listens from startup (DocumentChanged, opens, saves, syncs). Read only.
+            try
+            {
+                ChangeFeedSession.Hook(application, () =>
+                    Shell.ShellHost.Settings?.Get(global::Formcraft.Shell.Services.SettingKeys.KitFolder)
+                    ?? global::Formcraft.Shell.ViewModels.WelcomeViewModel.DefaultKitFolder);
+            }
+            catch (Exception) { /* the command then says it isn't listening */ }
             return Result.Succeeded;
         }
 
@@ -34,6 +44,8 @@ namespace revit_mcp_plugin.Core
 #if REVIT2025_OR_GREATER
             try { Shell.ShellHost.Touch?.Stop(application); } catch { }
 #endif
+            // Put Revit's own ribbon colours back if the AI activity strip is showing.
+            try { Shell.AiRibbonStrip.Stop(); } catch { }
             try
             {
                 if (SocketService.Instance.IsRunning)

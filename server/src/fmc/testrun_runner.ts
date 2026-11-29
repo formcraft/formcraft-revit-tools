@@ -21,6 +21,7 @@ import { expandEnv, loadConfig } from "./policy.js";
 import { formcraftHome, jobFiles, readJsonLines } from "./jobs.js";
 import { RevitInstance, readInstances } from "./connect.js";
 import { revitTarget } from "./target.js";
+import { jailCheck, jailRoots, serverInstallFolder } from "./jail.js";
 import { withRevitConnection } from "../utils/ConnectionManager.js";
 import { appStatuses, realProbe } from "../hub/apps.js";
 import { BridgeBusy, bridgeState, busyWords, parseBusy, waitForBridgeFree } from "./busy.js";
@@ -34,6 +35,13 @@ const win = path.win32;
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_ROOT = path.resolve(HERE, "..", "..");
 const CLI = path.join(HERE, "cli.js");
+
+/** Env for a CLI child (node build/fmc/cli.js): copy the parent, set FMC_TESTRUN, drop FMC_CALLER so a pane-started run is not treated as a person. */
+export function cliChildEnv(run: string, parent: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...parent, FMC_TESTRUN: run };
+  delete env.FMC_CALLER;
+  return env;
+}
 
 // ---------------------------------------------------------------- settings and files
 
@@ -97,6 +105,14 @@ function writeJson(file: string, value: unknown) {
 }
 function readJson<T>(file: string): T | null {
   try { return JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")) as T; } catch { return null; }
+}
+
+/** The runner has no person's document: only read_only_roots, shared state (read) and its own folders are open. */
+export function runnerPathGate(kind: "read" | "open", file: string, scenariosDir: string): string {
+  const { config } = loadConfig();
+  const roots = jailRoots(null, config, { bundled: [serverInstallFolder(), scenariosDir].filter(Boolean) });
+  const v = jailCheck(kind, file, roots, config);
+  return v.ok ? "" : v.message;
 }
 
 export function saveState(s: RunState) { writeJson(statePath(s.run), s); writeJson(lastPath(), { run: s.run }); }
@@ -553,12 +569,20 @@ export async function runForeground(opts: RunOptions): Promise<RunOutcome> {
         catch (e) { reply = { exit: 1, body: { error: e instanceof Error ? e.message : String(e) } }; }
       } else if (a.read_json !== undefined) {
         input = substitute(a.read_json, vars);
-        const body = readJson<unknown>(String(input));
-        reply = body === null ? { exit: 1, body: { error: `Can't read JSON at ${input}` } } : { exit: 0, body };
+        const gate = runnerPathGate("read", String(input), s.scenarios_dir);
+        const body = gate ? null : readJson<unknown>(String(input));
+        reply = gate ? { exit: 1, body: { error: gate } }
+          : body === null ? { exit: 1, body: { error: `Can't read JSON at ${input}` } } : { exit: 0, body };
       } else if (a.runner === "open_in_revit") {
         input = substitute(a.path ?? "", vars);
-        await revit.ensure(String(input));
-        reply = { exit: 0, body: { opened: input, pid: revit.pid, port: s.revit?.port } };
+        // Project-folder gate (testrun.ts:145 only checked that a path was given): the scratch file must be in
+        // read_only_roots, shared state, the server's bundled folder or the run's scenarios folder.
+        const gate = runnerPathGate("open", String(input), s.scenarios_dir);
+        if (gate) reply = { exit: 1, body: { error: gate } };
+        else {
+          await revit.ensure(String(input));
+          reply = { exit: 0, body: { opened: input, pid: revit.pid, port: s.revit?.port } };
+        }
       } else if (a.runner === "close_revit") {
         await revit.close();
         reply = { exit: 0, body: { closed: true } };
@@ -609,7 +633,7 @@ export async function runForeground(opts: RunOptions): Promise<RunOutcome> {
     add: (f: Omit<Finding, "run" | "scenario" | "at" | "tries">) => void): Promise<Reply> {
     const since = new Date().toISOString();
     const input = withRevit ? { ...args, revit: String(revit.pid) } : args;
-    const child = spawn(process.execPath, [CLI, tool], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: { ...process.env, FMC_TESTRUN: s.run } });
+    const child = spawn(process.execPath, [CLI, tool], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true, env: cliChildEnv(s.run) });
     let out = "", err = "";
     child.stdout.on("data", (d) => { out += d; });
     child.stderr.on("data", (d) => { err = (err + d).slice(-4000); });

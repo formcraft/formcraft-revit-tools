@@ -13,6 +13,8 @@ export type CheckState = "pass" | "fail" | "na";
 export interface FamilyCheck { check: string; state: CheckState; detail: string; fixable: boolean; applies?: boolean }
 export interface FamilyVerdict {
   name: string; category: string; from: string; score: number;
+  /** Research 55: fmc (an FMC_ family) or vendor (stock Autodesk or third-party content, not meant to follow the FMC rule). */
+  origin?: FamilyOrigin;
   state: "Compliant" | "Fixable" | "Needs a person"; checks: FamilyCheck[]; next: string;
 }
 
@@ -95,6 +97,13 @@ export function requiredParameters(name: string, specs: Map<string, FamilySpec>,
   return spec.shared_parameters.map((p) => kit.get(p.name)).filter((p): p is SpParam => !!p);
 }
 
+export type FamilyOrigin = "fmc" | "vendor";
+
+/** Research 55: an FMC family's name starts FMC_; anything else loaded in a project is stock or vendor content. */
+export function familyOrigin(name: string): FamilyOrigin {
+  return /^FMC_/i.test(name.trim()) ? "fmc" : "vendor";
+}
+
 export function checkFamily(f: ScannedFamily, specs: Map<string, FamilySpec>, kit: Map<string, SpParam>, from = "Loaded"): FamilyVerdict {
   const checks: FamilyCheck[] = [];
   const kind = familyKind(f.category, f.name);
@@ -148,12 +157,14 @@ export function checkFamily(f: ScannedFamily, specs: Map<string, FamilySpec>, ki
   const next = state === "Compliant" ? "Nothing: it meets the Families rulebook"
     : state === "Fixable" ? "Bring it in again: rename, add the kit's parameters and set the keynote in one pass"
     : failed.find((c) => !c.fixable)?.detail ?? checks.find((c) => c.state === "na")?.detail ?? "A person decides";
-  return { name: f.name, category: f.category, from, score, state, checks, next };
+  return { name: f.name, category: f.category, from, score, state, checks, next, origin: familyOrigin(f.name) };
 }
 
 export function summarise(verdicts: FamilyVerdict[]) {
   return {
     scanned: verdicts.length,
+    fmc: verdicts.filter((v) => (v.origin ?? familyOrigin(v.name)) === "fmc").length,
+    vendor: verdicts.filter((v) => (v.origin ?? familyOrigin(v.name)) === "vendor").length,
     compliant: verdicts.filter((v) => v.state === "Compliant").length,
     fixable: verdicts.filter((v) => v.state === "Fixable").length,
     need_a_person: verdicts.filter((v) => v.state === "Needs a person").length,
@@ -190,6 +201,39 @@ export function parseKeynotes(text: string): Keynote[] {
   return text.replace(/^﻿/, "").split(/\r?\n/).map((l) => l.split("\t"))
     .filter((f) => f.length >= 2 && f[0].trim() && !f[0].startsWith("#"))
     .map((f) => ({ code: f[0].trim(), description: (f[1] ?? "").trim(), parent: (f[2] ?? "").trim() }));
+}
+
+/** UTF-8 (with or without a BOM) or UTF-16, which is what Revit's keynote loader accepts. */
+export function decodeKeynoteFile(bytes: Buffer): string {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.subarray(2).toString("utf16le");
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    const body = bytes.subarray(2);
+    const swapped = Buffer.alloc(body.length - (body.length % 2));
+    for (let i = 0; i + 1 < body.length; i += 2) { swapped[i] = body[i + 1]; swapped[i + 1] = body[i]; }
+    return swapped.toString("utf16le");
+  }
+  const text = bytes.toString("utf8");
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+}
+
+/**
+ * Revit loads an LF-only keynote file as one entry. `loaded` is the count after KeynoteTable.LoadFrom,
+ * when the caller has it. A CRLF file, and a load that kept the rows, produces no warning.
+ */
+export function keynoteTableWarnings(text: string, loaded?: number): string[] {
+  const warnings: string[] = [];
+  const body = text.replace(/^\uFEFF/, "");
+  const entries = body.split(/\r?\n/).filter((line) => {
+    const s = line.trim();
+    return s.length > 0 && !s.startsWith("#");
+  }).length;
+  if (body.includes("\n") && !body.includes("\r\n") && entries > 1) {
+    warnings.push("This keynote file uses LF line endings. Revit reads that as one entry. Save it as CRLF (UTF-8 with a BOM is fine) and load it again.");
+  }
+  if (typeof loaded === "number" && entries >= 4 && loaded * 2 < entries) {
+    warnings.push(`Revit loaded ${loaded} keynote ${loaded === 1 ? "entry" : "entries"} from a file with ${entries} lines. That is far below the file. Save the file as CRLF and load it again.`);
+  }
+  return warnings;
 }
 
 export function searchKeynotes(all: Keynote[], query: string, limit = 50): Keynote[] {

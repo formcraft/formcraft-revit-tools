@@ -71,7 +71,7 @@ test("H2: Quantities carry only the named columns: a rate on an item never reach
     rate: 125, amount: 5187.5 } as any, { code: "F10/200", description: "Brick", unit: "t", group: "Masonry", package: "Brick", category: "Walls", count: 2, qty: null,
     why_no_qty: "t: not measured from the model (the QS measures it)" } as any];
   const csv = tableCsv(table("Quantities"), quantityRows(items));
-  assert.equal(csv.split("\r\n")[0], "code,description,unit,bill,package,category,count,qty,why_no_qty");
+  assert.equal(csv.split("\r\n")[0], "code,description,unit,bill,package,category,count,qty,why_no_qty,model"); // PB-2: every table has a model column
   assert.ok(!/125|5187/.test(csv), "no rate, no amount");
   assert.match(csv, /F10\/200,Brick,t,Masonry,Brick,Walls,2,,t: not measured/);
   for (const t of TABLES) assert.ok(!t.columns.some((c) => /rate|price|cost|amount/i.test(c.name)), `${t.name} has no money column`);
@@ -149,7 +149,7 @@ test("H2: the TMDL model: a table per CSV from DataFolder, relationships on colu
   assert.match(rooms, /^\tmeasure 'Rooms over target' = CALCULATE\(COUNTROWS\(Rooms\), Rooms\[area_state\] = "Over"\)\r\n\t\tformatString: 0\r\n/m);
   assert.match(rooms, /^\tcolumn model_area_m2\r\n\t\tdataType: double\r\n/m);
   assert.match(rooms, /^\tpartition Rooms = m\r\n\t\tmode: import\r\n\t\tsource =\r\n\t\t\t\tlet\r\n/m);
-  assert.match(rooms, /File\.Contents\(DataFolder & "FMC_Rooms\.csv"\), \[Delimiter = ",", Columns = 14, Encoding = 65001/);
+  assert.match(rooms, /File\.Contents\(DataFolder & "FMC_Rooms\.csv"\), \[Delimiter = ",", Columns = 15, Encoding = 65001/);
   assert.match(rooms, /\{"model_area_m2", type number\}/);
   assert.match(tableTmdl(table("Tickets")), /\{"due", type date\}/);
   const rel = files.find((f) => f.name.endsWith("relationships.tmdl"))!.text;
@@ -279,4 +279,29 @@ test("H2: fmc_powerbi build refuses outside the write folders and without a proj
   const none = cli({ action: "build", live: false, dry_run: false }, { write_roots: [path.join(p, "01_WIP")] });
   assert.equal(none.code, 1);
   assert.match(none.body.reasons[0], /project folder/);
+});
+
+test("PB-4/PB-14: Exchange tables are read from Tables, a provisional one stays empty with a note, and replies carry a summary", async () => {
+  const { exchangeTableRows, parseCsv, powerbiSummary } = await import("./powerbi.js");
+  assert.deepEqual(parseCsv('a,b\r\n"x, y","say ""hi"""\r\n'), [["a", "b"], ["x, y", 'say "hi"']]);
+  const rows = exchangeTableRows(table("SheetChecks"), "reviewed_at,pdf,page,verdict,extra\r\n2026-11-28T09:00:00Z,A-101.pdf,2,CHECK,zz\r\n");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].page, 2);
+  assert.equal(rows[0].verdict, "CHECK");
+  assert.equal("extra" in rows[0], false);
+  assert.equal(powerbiSummary([{ table: "A", state: "read", note: "" }, { table: "B", state: "empty", note: "" }], false), "2 tables: 1 read, 1 empty, 0 not read; Power BI Desktop not running.");
+
+  const p = project();
+  const tables = path.join(p, "01_WIP", "_Exchange", "Tables");
+  fs.mkdirSync(tables, { recursive: true });
+  fs.writeFileSync(path.join(tables, "FMC_SheetChecks.csv"), "reviewed_at,pdf,page,verdict,blank,page_size,missing_titleblock_text,past_border,text_overlaps,empty_drawing_zone,fill_pct\r\n2026-11-28T09:00:00Z,A-101.pdf,1,OK,false,A1 landscape,false,false,0,false,42.5\r\n");
+  const r = cli({ action: "plan", project_folder: p }, { write_roots: [path.join(p, "01_WIP")] });
+  assert.equal(r.code, 0, r.err);
+  const by = Object.fromEntries(r.body.tables.map((t: any) => [t.table, t]));
+  assert.equal(by.SheetChecks.rows_now, 1);
+  assert.ok(by.SheetChecks.freshness);
+  assert.equal(by.Phases.rows_now, 0);
+  assert.match(by.Phases.source, /PROVISIONAL/);
+  assert.match(r.body.summary, /tables: \d+ read/);
+  assert.ok(table("Rooms").columns.some((c) => c.name === "model"));
 });

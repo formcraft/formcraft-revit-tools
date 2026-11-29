@@ -7,6 +7,8 @@ import { hostTestKind, parseRecipe } from "../fmc/recipes.js";
 import { withRevitConnection } from "../utils/ConnectionManager.js";
 import { JobStillRunning } from "../utils/SocketClient.js";
 import { registerHost } from "./fmc_recipe.js";
+import { LEGEND_VIEW_FIELDS, runLegendViews, type LegendViewArgs } from "../fmc/legendrun.js";
+import { batchLease } from "../fmc/target.js";
 
 const win = path.win32;
 
@@ -27,19 +29,28 @@ function reply(body: object, isError = false) {
 }
 
 export const FMC_LEGEND_DESCRIPTION =
-  "Formcraft chain test (F-064 #6). chain: a role's chain-test project made from its template (FMC_<Role>_Template_v2.2.rte " +
+  "Formcraft legends. chain (F-064 #6): a role's chain-test project made from its template (FMC_<Role>_Template_v2.2.rte " +
     "in 06_Templates\\_Staging) with every staged family of the role (04_Families\\_Staging\\<Role>) loaded and one instance " +
     "of each type placed on the host the register gives (wall face, ceiling underside, or the level), keynote-tagged when " +
     "the template has a keynote tag, a keynote legend and a type schedule per category on a sheet. Saved to " +
     "04_Families\\_ChainTests\\FMC_ChainTest_<Role>.rvt (an older one goes to _Archive). A dry run (the default) lists what " +
-    "it would place. It shows each family loads, places, tags and schedules: Gate A's last Not checked line.";
+    "it would place. It shows each family loads, places, tags and schedules: Gate A's last Not checked line. " +
+    "seed, create_view and place are the legend-view tool. Revit cannot create a LegendComponent or a ViewLegend, so both copy a seed. " +
+    "seed is read-only and returns FMC-LEGEND-NO-SEED with the fix 'place one legend component by hand once' when none exist. " +
+    "create_view duplicates a seed legend (Duplicate or WithDetailing) and renames it, or copies one from another open document and reports it if Revit refuses. " +
+    "place copies the seed component into a grid, then sets LEGEND_COMPONENT, LEGEND_COMPONENT_VIEW and, for a wall, LEGEND_COMPONENT_LENGTH. " +
+    "Each component is its own SubTransaction. label is none, keynote or type_mark. No free text notes. If a tag cannot be placed, the type marks are returned for a schedule. " +
+    "dry_run defaults to true. A write needs batch_lease and references.kit, references.standards and references.rulebook, and is fmc_legend_apply, one transaction. " +
+    "document is required. The full JSON is under %LOCALAPPDATA%\\Formcraft\\legend. No pictures. " +
+    "Example: action seed, document F26901-FMC-ZZ-ZZ-M3-A-0002_USER.";
 
 export const FMC_LEGEND_SHAPE = {
-  action: z.enum(["chain"]),
-  role: z.string().min(1).max(3).describe("the role code, e.g. A, E, M, P"),
-  folder: z.string().optional().default("").describe("the staged families' folder (default <family_staging_root>\\<Role>)"),
-  template: z.string().optional().default("").describe("the project template (default the role's FMC_<Role>_Template_v2.2.rte)"),
+  action: z.enum(["chain", "seed", "create_view", "place"]),
+  role: z.string().max(3).optional().default("").describe("chain: the role code, e.g. A, E, M, P"),
+  folder: z.string().optional().default("").describe("chain: the staged families' folder (default <family_staging_root>\\<Role>)"),
+  template: z.string().optional().default("").describe("chain: the project template (default the role's FMC_<Role>_Template_v2.2.rte)"),
   dry_run: z.boolean().optional().default(true),
+  ...LEGEND_VIEW_FIELDS,
 };
 
 export type FmcLegendArgs = z.infer<z.ZodObject<typeof FMC_LEGEND_SHAPE>>;
@@ -58,10 +69,12 @@ export function chainTestsRoot(libraryRoots: string[], stagingRoot: string): str
   return libraryRoots.find((r) => /[\\/]_ChainTests[\\/]*$/i.test(r)) ?? win.join(win.dirname(stagingRoot.replace(/[\\/]+$/, "")), "_ChainTests");
 }
 
-export async function runFmcLegend(args: FmcLegendArgs) {
-  const { config } = loadConfig();
+export async function runFmcLegend(args: FmcLegendArgs, deps: { env?: NodeJS.ProcessEnv; guard?: GuardConfig; read?: (body: Record<string, unknown>) => Promise<unknown>; apply?: (body: Record<string, unknown>) => Promise<unknown>; chain?: (body: Record<string, unknown>, timeoutMs: number) => Promise<unknown>; reportDir?: string } = {}) {
+  if (args.action !== "chain") return runLegendViews(args as LegendViewArgs, deps);
+  const { config } = deps.guard ? { config: deps.guard } : loadConfig();
   const dry = args.dry_run !== false;
   const role = args.role.trim().toUpperCase();
+  if (!role) return reply({ refused: true, reasons: ["chain needs a role code, for example A or E"] }, true);
   try {
     const staging = expandEnv(config.family_staging_root);
     const folder = args.folder.trim() || win.join(staging, role);
@@ -92,10 +105,17 @@ export async function runFmcLegend(args: FmcLegendArgs) {
       list: families.slice(0, 40).map((f) => `${f.family} (${f.host}, ${f.types} type${f.types === 1 ? "" : "s"})`) };
     if (dry) return reply({ dry_run: true, ...summary, next: "Run again with dry_run=false to make the chain-test project" });
 
+    // the real chain is a write: it needs the batch lease, and goes through sendCommand's gates (lease, memory, live lock, AI gate)
+    const lease = args.batch_lease.trim() || (batchLease.getStore() ?? "");
+    if (!lease) return reply({ ...summary, refused: true, code: "FMC-BATCH-LOCKED",
+      message: "The chain test is a write: take the batch lease first (fmc_batch take) and pass batch_lease; name document when more than one model is open" }, true);
     log(config, "legend_chain", false, output, "sent", `${families.length} families`);
     try {
-      const r = await withRevitConnection((c) => c.sendRaw("fmc_legend_chain",
-        { template, output, families: families.map(({ path: p, host, types }) => ({ path: p, host, types })) }, 12 * 60 * 60 * 1000));
+      const body = { template, output, families: families.map(({ path: p, host, types }) => ({ path: p, host, types })) };
+      const timeout = 12 * 60 * 60 * 1000;
+      const r = deps.chain
+        ? await deps.chain(body, timeout)
+        : await withRevitConnection((c) => c.sendCommand("fmc_legend_chain", body, timeout));
       log(config, "legend_chain", false, output, "done", `${(r as any)?.placed_all ?? 0} placed in full`);
       return reply({ ...summary, revit: r, next: "Open the chain-test project to look at the sheet, the keynote legend and the schedules" });
     } catch (e) {

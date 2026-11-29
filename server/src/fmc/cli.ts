@@ -8,7 +8,7 @@
  *
  *   node build/fmc/cli.js <command>        JSON arguments on stdin (none for specs and probe)
  *
- *   fmc_file | fmc_family | fmc_project | fmc_template | fmc_library | fmc_qa | fmc_material | fmc_sheets | fmc_annotate | fmc_issue | fmc_links | fmc_selftest | fmc_workshare | fmc_review | fmc_report | fmc_doc | fmc_revit | fmc_brief | fmc_scripts | fmc_systems | fmc_build | fmc_ai | fmc_recipe | fmc_robot | fmc_navis | fmc_rhino | fmc_casework | fmc_ceiling | fmc_legend | fmc_apps | fmc_flow | fmc_tree | fmc_room | fmc_schedules | fmc_changes | fmc_select | fmc_find | fmc_testrun | fmc_balance | fmc_tables | fmc_powerbi | fmc_calc | fmc_diagram   run the tool with the same argument schema and defaults; prints the tool's JSON reply
+ *   fmc_file | fmc_family | fmc_project | fmc_template | fmc_library | fmc_qa | fmc_material | fmc_sheets | fmc_annotate | fmc_issue | fmc_links | fmc_coord | fmc_phase | fmc_hw | fmc_joins | fmc_north | fmc_dynamo | fmc_script_run | fmc_selftest | fmc_workshare | fmc_review | fmc_report | fmc_doc | fmc_revit | fmc_brief | fmc_scripts | fmc_systems | fmc_build | fmc_ai | fmc_recipe | fmc_robot | fmc_navis | fmc_rhino | fmc_casework | fmc_ceiling | fmc_legend | fmc_apps | fmc_flow | fmc_tree | fmc_room | fmc_schedules | fmc_changes | fmc_change_feed | fmc_select | fmc_find | fmc_testrun | fmc_balance | fmc_tables | fmc_powerbi | fmc_calc | fmc_diagram   run the tool with the same argument schema and defaults; prints the tool's JSON reply
  *   specs                   the families and the pilot set in FMC_Family_Specs.json, for the pane's family picker
  *   probe                   connects to Revit on port 8080 and reads the open documents (tests the whole chain)
  *   ask                     {question, history?}: asks Claude with the firm's API key; read-only Revit tools (fmc/ask.ts)
@@ -34,6 +34,19 @@ import { FMC_SHEETS_SHAPE, runFmcSheets } from "../tools/fmc_sheets.js";
 import { FMC_ANNOTATE_SHAPE, runFmcAnnotate } from "../tools/fmc_annotate.js";
 import { FMC_ISSUE_SHAPE, runFmcIssue } from "../tools/fmc_issue.js";
 import { FMC_LINKS_SHAPE, runFmcLinks } from "../tools/fmc_links.js";
+import { FMC_COORD_SHAPE, runFmcCoord } from "../tools/fmc_coord.js";
+import { FMC_PHASE_SHAPE, runFmcPhase } from "../tools/fmc_phase.js";
+import { FMC_HW_SHAPE, runFmcHw } from "../tools/fmc_hw.js";
+import { FMC_JOINS_SHAPE, runFmcJoins } from "../tools/fmc_joins.js";
+import { FMC_NORTH_SHAPE, runFmcNorth } from "../tools/fmc_north.js";
+import { FMC_DYNAMO_SHAPE, runFmcDynamo } from "../tools/fmc_dynamo.js";
+import { FMC_GRAPH_SHAPE, runFmcGraph } from "../tools/fmc_graph.js";
+import { FMC_GRAPH_LIB_SHAPE, runFmcGraphLib } from "../tools/fmc_graph_lib.js";
+import { FMC_GRAPH_GUARD_SHAPE, runFmcGraphGuard } from "../tools/fmc_graph_guard.js";
+import { FMC_GRAPH_FORM_SHAPE, runFmcGraphForm } from "../tools/fmc_graph_form.js";
+import { runPaneApply } from "./graph/paneapply.js";
+import { decideGraphApproval, listGraphApprovals } from "./graph/approvals.js";
+import { FMC_SCRIPT_RUN_SHAPE, runFmcScriptRun } from "../tools/fmc_script_run.js";
 import { FMC_SELFTEST_SHAPE, runFmcSelftest } from "../tools/fmc_selftest.js";
 import { FMC_WORKSHARE_SHAPE, runFmcWorkshare } from "../tools/fmc_workshare.js";
 import { FMC_REVIEW_SHAPE, runFmcReview } from "../tools/fmc_review.js";
@@ -46,6 +59,7 @@ import { FMC_SYSTEMS_SHAPE, runFmcSystems } from "../tools/fmc_systems.js";
 import { FMC_BUILD_SHAPE, runFmcBuild } from "../tools/fmc_build.js";
 import { FMC_AI_SHAPE, paneAi, runFmcAi } from "../tools/fmc_ai.js";
 import { FMC_RECIPE_SHAPE, paneRelease, runFmcRecipe } from "../tools/fmc_recipe.js";
+import { paneFamilyApproval } from "./familyapproval_pane.js";
 import { FMC_ROBOT_SHAPE, runFmcRobot } from "../tools/fmc_robot.js";
 import { FMC_NAVIS_SHAPE, runFmcNavis } from "../tools/fmc_navis.js";
 import { FMC_RHINO_SHAPE, runFmcRhino } from "../tools/fmc_rhino.js";
@@ -55,11 +69,14 @@ import { FMC_ROOM_SHAPE, runFmcRoom } from "../tools/fmc_room.js";
 import { FMC_TREE_SHAPE, runFmcTree } from "../tools/fmc_tree.js";
 import { FMC_SCHEDULES_SHAPE, runFmcSchedules } from "../tools/fmc_schedules.js";
 import { FMC_CHANGES_SHAPE, runFmcChanges } from "../tools/fmc_changes.js";
+import { FMC_CHANGE_FEED_SHAPE, runFmcChangeFeed } from "../tools/fmc_change_feed.js";
 import { FMC_FLOW_SHAPE, runFmcFlow } from "../tools/fmc_flow.js";
 import { FMC_SELECT_SHAPE, runFmcSelect } from "../tools/fmc_select.js";
 import { FMC_FIND_SHAPE, runFmcFind } from "../tools/fmc_find.js";
 import { FMC_CASEWORK_SHAPE, runFmcCasework } from "../tools/fmc_casework.js";
 import { FMC_CEILING_SHAPE, runFmcCeiling } from "../tools/fmc_ceiling.js";
+import { FMC_CENTRAL_SHAPE, runFmcCentral } from "../tools/fmc_central.js";
+import { FMC_ISO_FOLDERS_SHAPE, runFmcIsoFolders } from "../tools/fmc_iso_folders.js";
 import { FMC_DIAGRAM_SHAPE, runFmcDiagram } from "../tools/fmc_diagram.js";
 import { FMC_TESTRUN_SHAPE, runFmcTestrun } from "../tools/fmc_testrun.js";
 import { FMC_BALANCE_SHAPE, runFmcBalance } from "../tools/fmc_balance.js";
@@ -71,7 +88,8 @@ import { withRevitConnection } from "../utils/ConnectionManager.js";
 import { askLogFile, askStatus, readApiKey, runAsk } from "./ask.js";
 import { annotateInvalidOp } from "./buildinfo.js";
 
-type Reply = { content: Array<{ type: "text"; text: string }>; isError?: boolean };
+// a tool may also return pictures (fmc_ai inbox); the CLI prints its text
+type Reply = { content: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>; isError?: boolean };
 
 /** F74: the command running now, recorded in the call ledger when it answers (never blocks or fails the command). */
 let pending: { tool: string; args: Record<string, unknown>; t0: number; at: Date } | null = null;
@@ -92,7 +110,8 @@ function print(body: unknown, failed: boolean): never {
 
 function printReply(r: Reply): never {
   record(!r.isError);
-  process.stdout.write((r.content[0]?.text ?? "{}") + "\n");
+  const text = r.content.find((c): c is { type: "text"; text: string } => c.type === "text");
+  process.stdout.write((text?.text ?? "{}") + "\n");
   process.exit(r.isError ? 1 : 0);
 }
 
@@ -172,6 +191,20 @@ async function main() {
         return printReply(await runFmcIssue(z.object(FMC_ISSUE_SHAPE).parse(input)));
       case "fmc_links":
         return printReply(await runFmcLinks(z.object(FMC_LINKS_SHAPE).parse(input)));
+      case "fmc_coord":
+        return printReply(await runFmcCoord(z.object(FMC_COORD_SHAPE).parse(input)));
+      case "fmc_phase":
+        return printReply(await runFmcPhase(z.object(FMC_PHASE_SHAPE).parse(input)));
+      case "fmc_hw":
+        return printReply(await runFmcHw(z.object(FMC_HW_SHAPE).parse(input)));
+      case "fmc_joins":
+        return printReply(await runFmcJoins(z.object(FMC_JOINS_SHAPE).parse(input)));
+      case "fmc_north":
+        return printReply(await runFmcNorth(z.object(FMC_NORTH_SHAPE).parse(input)));
+      case "fmc_dynamo":
+        return printReply(await runFmcDynamo(z.object(FMC_DYNAMO_SHAPE).parse(input)));
+      case "fmc_script_run":
+        return printReply(await runFmcScriptRun(z.object(FMC_SCRIPT_RUN_SHAPE).parse(input)));
       case "fmc_selftest":
         return printReply(await runFmcSelftest(z.object(FMC_SELFTEST_SHAPE).parse(input)));
       case "fmc_workshare":
@@ -227,6 +260,8 @@ async function main() {
         return printReply(await runFmcSchedules(z.object(FMC_SCHEDULES_SHAPE).parse(input)));
       case "fmc_changes":
         return printReply(await runFmcChanges(z.object(FMC_CHANGES_SHAPE).parse(input)));
+      case "fmc_change_feed":
+        return printReply(await runFmcChangeFeed(z.object(FMC_CHANGE_FEED_SHAPE).parse(input)));
       case "fmc_select":
         return printReply(await runFmcSelect(z.object(FMC_SELECT_SHAPE).parse(input)));
       case "fmc_find":
@@ -253,15 +288,50 @@ async function main() {
       // LD5: line diagrams from the pane (Engineer › Systems › Diagrams: Scan, Plan, Generate, Gate D)
       case "fmc_diagram":
         return printReply(await runFmcDiagram(z.object(FMC_DIAGRAM_SHAPE).parse(input)));
+
+      case "fmc_central":
+        return printReply(await runFmcCentral(z.object(FMC_CENTRAL_SHAPE).parse(input), undefined, { viaMcp: false, env: process.env }));
+      case "fmc_iso_folders":
+        return printReply(await runFmcIsoFolders(z.object(FMC_ISO_FOLDERS_SHAPE).parse(input), { viaMcp: false, env: process.env }));
       // A person releases a family, or sends it back, in the pane. Never MCP tools.
       case "family_release": case "family_sendback": {
         const r = paneRelease(command, input as Record<string, unknown>, process.env.USERNAME || "unknown");
         return print(r, "error" in r);
       }
-      // The pane's AI commands: a person approves, rejects, resumes or sets the policy. Never MCP tools.
-      case "ai_approve": case "ai_reject": case "ai_resume": case "ai_config": {
-        const r = paneAi(command, input as Record<string, unknown>, process.env.USERNAME || "unknown");
+      // BSF-3: a person lists, approves or rejects a family overwrite (load/reload/save over an existing family) in the pane. Never MCP tools.
+      case "family_load_list": case "family_load_approve": case "family_load_reject": {
+        const { paneFamilyLoad } = await import("./familyload_pane.js");
+        const r = paneFamilyLoad(command, input as Record<string, unknown>, process.env.USERNAME || "");
         return print(r, "error" in r);
+      }
+      // F134: a person approves or rejects a family_overwrite (replacing a staged family) in the pane. Never MCP tools.
+      case "family_overwrite_list": case "family_overwrite_approve": case "family_overwrite_reject": {
+        const r = paneFamilyApproval(command, input as Record<string, unknown>, process.env.USERNAME || "");
+        return print(r, "error" in r);
+      }
+      // The pane's AI commands: a person approves, rejects, resumes or sets the policy. Never MCP tools.
+      case "ai_approve": case "ai_reject": case "ai_resume": case "ai_config": case "ai_general": case "ai_send": {
+        const r = await paneAi(command, input as Record<string, unknown>, process.env.USERNAME || "unknown");
+        return print(r, "error" in r);
+      }
+      case "fmc_graph":
+        return printReply(await runFmcGraph(z.object(FMC_GRAPH_SHAPE).parse(input)));
+      case "fmc_graph_lib":
+        return printReply(await runFmcGraphLib(z.object(FMC_GRAPH_LIB_SHAPE).parse(input)));
+      case "fmc_graph_guard":
+        return printReply(await runFmcGraphGuard(z.object(FMC_GRAPH_GUARD_SHAPE).parse(input)));
+      // The pane's graph approvals (Builder 7's pane hook): a person lists, approves or refuses. Never MCP tools.
+      case "graph_approvals": {
+        const status = typeof (input as { status?: unknown }).status === "string" ? (input as { status: string }).status : undefined;
+        return print({ approvals: listGraphApprovals(status ? { status: status as "pending" } : {}) }, false);
+      }
+      // v1.3: a person asks for an approval in the pane. requested_by is person:<OS user>, never a caller string.
+      case "graph_request":
+        return printReply(await runFmcGraphGuard(z.object(FMC_GRAPH_GUARD_SHAPE).parse({ ...(input as Record<string, unknown>), action: "request_approval" }), "pane"));
+      case "graph_approve": case "graph_refuse": {
+        const id = String((input as { id?: unknown }).id ?? "");
+        const r = decideGraphApproval(id, command === "graph_approve" ? "approved" : "refused", process.env.USERNAME || "");
+        return print(r.ok ? { ok: true, ...r.approval } : { error: r.message, code: r.code }, !r.ok);
       }
       case "ask_status": {
         const file = askLogFile();
@@ -269,8 +339,22 @@ async function main() {
         try { text = file && fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ""; } catch { text = ""; }
         return print(askStatus(text, new Date(), process.env, !!readApiKey()), false);
       }
+      // Builder 7 pane form (D6): spec, form, bind, approval, run_check. Read-only; never runs or decides.
+      case "fmc_graph_form":
+        return printReply(await runFmcGraphForm(z.object(FMC_GRAPH_FORM_SHAPE).parse(input)));
+      // Builder 7 pane apply (v1.3 sec 12.5): lease, re-plan, run and release over the service in one session. Never prints the token.
+      case "graph_pane_apply": {
+        const a = z.object({
+          path: z.string(), inputs: z.record(z.unknown()).optional().default({}), document: z.string().optional().default(""),
+          approval_id: z.string(), plan_hash: z.string(), graph_id: z.string().optional().default(""), graph_sha256: z.string().optional().default(""),
+          allowlist_version: z.string().optional(), correction: z.string().optional(),
+          // bot and label are set inside runPaneApply; any caller values are ignored.
+        }).parse(input);
+        const r = await runPaneApply(a);
+        return print(r, !r.ok);
+      }
       default:
-        process.stderr.write("Usage: node build/fmc/cli.js <fmc_file|fmc_family|fmc_project|fmc_template|fmc_library|fmc_qa|fmc_material|fmc_sheets|fmc_annotate|fmc_issue|fmc_links|fmc_selftest|fmc_workshare|fmc_review|fmc_report|fmc_doc|fmc_revit|fmc_brief|fmc_scripts|fmc_systems|fmc_build|fmc_ai|fmc_recipe|fmc_robot|fmc_navis|fmc_rhino|fmc_casework|fmc_ceiling|fmc_legend|fmc_apps|fmc_flow|fmc_tree|fmc_room|fmc_schedules|specs|probe|ask|ask_status|fmc_changes|fmc_select|fmc_find|fmc_testrun|fmc_balance|fmc_tables|fmc_powerbi|fmc_calc|fmc_diagram>  (JSON arguments on stdin)\n");
+        process.stderr.write("Usage: node build/fmc/cli.js <fmc_file|fmc_family|fmc_project|fmc_template|fmc_library|fmc_qa|fmc_material|fmc_sheets|fmc_annotate|fmc_issue|fmc_links|fmc_coord|fmc_phase|fmc_hw|fmc_joins|fmc_north|fmc_dynamo|fmc_script_run|fmc_selftest|fmc_workshare|fmc_review|fmc_report|fmc_doc|fmc_revit|fmc_brief|fmc_scripts|fmc_systems|fmc_build|fmc_ai|fmc_recipe|fmc_robot|fmc_navis|fmc_rhino|fmc_casework|fmc_ceiling|fmc_legend|fmc_apps|fmc_flow|fmc_tree|fmc_room|fmc_schedules|specs|probe|ask|ask_status|fmc_changes|fmc_change_feed|fmc_select|fmc_find|fmc_testrun|fmc_balance|fmc_tables|fmc_powerbi|fmc_calc|fmc_diagram|fmc_graph|fmc_graph_lib|fmc_graph_guard|graph_approvals|graph_request|graph_approve|graph_refuse|fmc_central|fmc_iso_folders>  (JSON arguments on stdin)\n");
         process.exit(2);
     }
   } catch (e) {
