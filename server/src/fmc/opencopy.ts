@@ -248,7 +248,7 @@ export function planEnableCopy(file: string, cfg: GuardConfig, extraProtected: s
     const cloud = cloudModelReason(p);
     if (cloud) reasons.push(cloud);
     if (!configuredProtectedRoots(cfg).length && !extraProtected.some((r) => r && r.trim()))
-      reasons.push("name protected_roots (the live originals, for example D:\\Fomcraft) so this switch cannot be turned on for them");
+      reasons.push("name protected_roots (the named originals folder) so this switch cannot be turned on for them");
     if (forbiddenProject(p, cfg)) reasons.push(`Refusing to enable AI on a forbidden project (${forbiddenProject(p, cfg)}): ${p}`);
     if (underAny(p, prot)) reasons.push(`Refusing to enable AI on a protected original: ${p}`);
     if (livePaths.some((x) => samePath(x, p) || isInside(p, x))) reasons.push(`Refusing to enable AI on a live path: ${p}`);
