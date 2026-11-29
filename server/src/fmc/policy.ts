@@ -274,6 +274,8 @@ export const WRITE_COMMANDS = new Set<string>([
   "fmc_energy_export",
   // Door, window, room, sheet, view and grid numbers by rule. One transaction, all or nothing. The read stays on fmc_numbering.
   "fmc_numbering_apply",
+  // fmc_central Revit writes: save-as-central and the rule-13 self-test sync. Person-only; the AI gate refuses them even with access=full.
+  "fmc_central_build", "fmc_central_promote", "fmc_central_selftest",
 ]);
 
 /**
