@@ -227,3 +227,14 @@ test("F75: skips, the summary and the findings drafts", () => {
   assert.match(md, /never posts/);
   assert.match(findingDrafts(s)[0].title, /Unattended test b: steps: build/);
 });
+
+test("F75: fmc_central and fmc_iso_folders are CLI tools a scenario can name, and the runner does not hand its child the pane's identity", () => {
+  assert.ok(CLI_TOOLS.includes("fmc_central") && CLI_TOOLS.includes("fmc_iso_folders"));
+  const sc = (tool: string) => good({ steps: [{ id: "c", tool, args: { action: "plan" }, checks: [{ path: "dry_run", equals: true }] }] });
+  assert.deepEqual(parseScenario(sc("fmc_central"), CLI_TOOLS).problems, []);
+  assert.deepEqual(parseScenario(sc("fmc_iso_folders"), CLI_TOOLS).problems, []);
+  const runner = fs.readFileSync(path.join(SRC, "fmc", "testrun_runner.ts"), "utf8");
+  assert.match(runner, /cliChildEnv\(/);
+  assert.match(runner, /delete env\.FMC_CALLER/);
+  assert.ok(!/FMC_CALLER\s*:\s*["']pane["']/.test(runner), "the runner must not set FMC_CALLER=pane for its CLI calls");
+});

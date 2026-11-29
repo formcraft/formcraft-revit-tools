@@ -164,6 +164,21 @@
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
+      "commandName": "fmc_central_build",
+      "description": "Formcraft central: build a workshared central with the planned worksets in a local temp folder (server-planned; never on the share)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_central_selftest",
+      "description": "Formcraft central: read-only checks, throwaway local with all worksets, one sync, local discarded",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_central_promote",
+      "description": "Formcraft central: save the tested temp central as a central at the share path; never overwrites",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
       "commandName": "fmc_build_families",
       "description": "Formcraft: build data-shell families from resolved plans (FMC_Family_Specs.json)",
       "assemblyPath": "RevitMCPCommandSet.dll"
@@ -424,6 +439,11 @@
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
+      "commandName": "fmc_external_data",
+      "description": "Formcraft: what the open model pulls in from outside (Manage Links): files, external resources, servers (read-only; Revit 2027 External Data Manager is not in R25)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
       "commandName": "fmc_workshare_facts",
       "description": "Formcraft: worksharing state, user worksets and warnings (read-only)",
       "assemblyPath": "RevitMCPCommandSet.dll"
@@ -504,8 +524,8 @@
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
-      "commandName": "fmc_watch",
-      "description": "Formcraft: a change ledger of an open model (start, stop, status): a read-only updater and DocumentChanged append JSON lines to 06_QA\\Watch, never the model",
+      "commandName": "fmc_warnings",
+      "description": "Formcraft: every Revit warning with failure id, severity, level, workset and owner per element (read-only, no deletes)",
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
@@ -664,11 +684,6 @@
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
-      "commandName": "fmc_mep_audit",
-      "description": "Formcraft MEP audit: open pipe/duct connectors, IsWellConnected, base equipment, flow, pressure and fixture units per system (read-only)",
-      "assemblyPath": "RevitMCPCommandSet.dll"
-    },
-    {
       "commandName": "fmc_clash",
       "description": "Formcraft clash scan: chunked bounding boxes, optional exact solids, JSONL output (read-only)",
       "assemblyPath": "RevitMCPCommandSet.dll"
@@ -734,13 +749,23 @@
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
-      "commandName": "fmc_stairs_check",
-      "description": "Formcraft stairs check: stair, ramp and handrail facts for the compliance check against kit values (read-only, no transaction)",
+      "commandName": "fmc_headroom",
+      "description": "Formcraft headroom: clear height under beams, ducts, pipes and soffits (read-only, no transaction)",
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
-      "commandName": "fmc_headroom",
-      "description": "Formcraft headroom: clear height under beams, ducts, pipes and soffits (read-only, no transaction)",
+      "commandName": "fmc_rebar_schedule",
+      "description": "Formcraft rebar: BS 8666 bar bending schedule facts, host cover settings and bar centre lines (read-only, no transaction)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_energy",
+      "description": "Formcraft energy: envelope U-values and WWR facts, and the energy analytical model report (read-only, no transaction, no energy model)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_energy_export",
+      "description": "Formcraft energy: gbXML export only into the open .rvt's folder, new file only, never saves; a needed transaction group is rolled back",
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
@@ -809,11 +834,6 @@
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
-      "commandName": "fmc_datum_read",
-      "description": "Formcraft datum read: project base point, grid and level names, views and instances for the grid, level, dimension and placement dry runs (read-only).",
-      "assemblyPath": "RevitMCPCommandSet.dll"
-    },
-    {
       "commandName": "fmc_tags_apply",
       "description": "Formcraft tags: one transaction, one subtransaction per door, window or room tag. No leaders.",
       "assemblyPath": "RevitMCPCommandSet.dll"
@@ -826,11 +846,6 @@
     {
       "commandName": "fmc_keynote_legend_apply",
       "description": "Formcraft keynote legend: one transaction to create a sheet-filtered legend and place it on each sheet.",
-      "assemblyPath": "RevitMCPCommandSet.dll"
-    },
-    {
-      "commandName": "fmc_assets_read",
-      "description": "Formcraft asset register: facility, spaces, types, components and systems for a COBie-style register (read-only).",
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
@@ -851,6 +866,31 @@
     {
       "commandName": "fmc_batch_undo_apply",
       "description": "Formcraft batch undo: one transaction that deletes elements this batch created.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_watch",
+      "description": "Formcraft: a change ledger of an open model (start, stop, status): a read-only updater and DocumentChanged append JSON lines to 06_QA\\Watch, never the model",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_mep_audit",
+      "description": "Formcraft MEP audit: open pipe/duct connectors, IsWellConnected, base equipment, flow, pressure and fixture units per system (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_stairs_check",
+      "description": "Formcraft stairs check: stair, ramp and handrail facts for the compliance check against kit values (read-only, no transaction)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_datum_read",
+      "description": "Formcraft datum read: project base point, grid and level names, views and instances for the grid, level, dimension and placement dry runs (read-only).",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_assets_read",
+      "description": "Formcraft asset register: facility, spaces, types, components and systems for a COBie-style register (read-only).",
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
@@ -976,6 +1016,71 @@
     {
       "commandName": "fmc_cloud_save_as",
       "description": "Formcraft cloud: Document.SaveAsCloudModel after the server's dry run and a named approver. Never syncs or publishes.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_transfer_read",
+      "description": "Formcraft transfer: view templates, filters, legends, revisions and sheets in a source and a target document (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_transfer_apply",
+      "description": "Formcraft transfer: one transaction in the target that copies the planned templates, filters, legends, revisions and sheets. Never overwrites.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_cad_audit",
+      "description": "Formcraft CAD audit: imported vs linked CAD, CAD in families, import line styles and raster images, with a clean-up plan (read-only, deletes nothing)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_carbon",
+      "description": "Formcraft carbon: material volumes and areas by material and by category and type, for kit carbon factors (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_view_audit_read",
+      "description": "Formcraft view audit: views, templates and their non-controlled parameters, filters, sheets, view range, crop, scope box and link overrides (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_view_audit_apply",
+      "description": "Formcraft view audit: one transaction of planned fixes (template, controlled parameters, detail level, discipline, crop, scope box). Deletes nothing.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_visibility",
+      "description": "Formcraft: why elements are or are not visible in a view (hidden, category, filters, template, workset, design option, phase, crop, view range, detail level, links); read only, fixes are text only",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_change_feed_read",
+      "description": "Formcraft change record (F19): what changed in an open model, who and when, from the session journal and Revit's document versions (read-only, no transaction, never saves or syncs)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_mep_systems",
+      "description": "Formcraft duct and piping systems, system types and routing preferences (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_mep_route",
+      "description": "Formcraft MEP route: pipe or duct types with routing rules (read only), system types and levels",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_mep_route_apply",
+      "description": "Formcraft MEP route: pipes or ducts and their fittings. One subtransaction per piece and per fitting.",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_numbering",
+      "description": "Formcraft numbering: current door and window marks, room, sheet and grid numbers and viewport detail numbers (read-only)",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
+      "commandName": "fmc_numbering_apply",
+      "description": "Formcraft numbering: one transaction for a numbering plan, all or nothing (dry run stays on the server)",
       "assemblyPath": "RevitMCPCommandSet.dll"
     }
   ]
